@@ -24,6 +24,21 @@
 #include "gfx/PKMN_RBYGSC4pt7b.h"
 #include "web_ui.h"
 #include "novel_font.h"
+
+// —— 跨核心版本的类型：ESP32 core 3.x 把 HTTPClient::begin 的参数
+//    从 Client& 改成了 NetworkClient&，core 2.x 没有 NetworkClient。
+//    WiFiClient 在 3.x 里就是 NetworkClient，WiFiClientSecure 也继承它，
+//    所以这里跟着版本切一下别名，两个大版本都能编过。
+#if defined(__has_include)
+#  if __has_include(<esp_arduino_version.h>)
+#    include <esp_arduino_version.h>
+#  endif
+#endif
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+typedef NetworkClient PixelNetClient;
+#else
+typedef Client PixelNetClient;
+#endif
 // 原来这里 include "project_identity.h" / "integrity_guard.h"，
 // 它们只有声明，实现放在同目录的 project_identity.cpp 里。
 // 如果那个 .cpp 没被编译（常见于只解压了 .ino 的副本），链接就会报
@@ -1568,7 +1583,7 @@ bool otaHttpGetText(const String &url, String &body, uint16_t timeoutMs) {
 }
 
 // 边下边写 flash，写入的是"另一个" app 分区，失败不影响当前运行的系统
-bool otaStreamToFlash(Client &client, const String &url) {
+bool otaStreamToFlash(PixelNetClient &client, const String &url) {
   HTTPClient http;
   if (!http.begin(client, url)) {
     otaMsg = "地址不合法";
@@ -1593,7 +1608,7 @@ bool otaStreamToFlash(Client &client, const String &url) {
     http.end();
     return false;
   }
-  Client *stream = http.getStreamPtr();
+  auto *stream = http.getStreamPtr();   // core 3.x 返回 NetworkClient*
   uint8_t buf[1024];
   size_t written = 0;
   unsigned long lastData = millis();
