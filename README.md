@@ -11,7 +11,7 @@
 | `OnlineClock_128x64/` | **主工程**。纯 STA 直连、无热点无网页服务，4 个表盘 |
 | `PanelTest128x64/` | 静态画面测试，验证屏体本身与扫描参数 |
 | `PanelTest128x64_WiFi/` | 双缓冲 + 周期重绘 + 可选热点对照测试 |
-| `WuyongLab_ESP32S3_PixelClock_v1_0/` | 原始 PixelClock 工程移植到 128×64 的版本（见下方说明，本仓库只放说明文件） |
+| `WuyongLab_ESP32S3_PixelClock_v1_0/` | 原始 PixelClock 工程移植到 128×64 的版本（本仓库只放说明文件） |
 | `docs/` | 适配与抗闪改动清单 |
 
 ## 快速开始
@@ -44,12 +44,11 @@ CLK=11  LAT=12  OE=13      按键=14 (INPUT_PULLUP, 另一端接 GND)
 ```cpp
 #define BRIGHTNESS  32                  // 低于 24，1/32 扫的低占空比会肉眼可见抖动
 mxconfig.i2sspeed = HUB75_I2S_CFG::HZ_10M;
-mxconfig.min_reset_rate = 60;           // 实为 min_refresh_rate，见下方说明
+mxconfig.min_refresh_rate = 60;         // 绝对不能填 0，0 会算出异常像素时钟 → 黑屏/乱闪
 mxconfig.double_buff = true;            // 单缓冲整帧重画必然每秒黑一下
 ```
 
-- 真实参数名是 `mxconfig.min_refresh_rate = 60;`，**绝对不能填 0**，0 会算出异常像素时钟 → 黑屏/乱闪。
-- 双缓冲下每帧必须把 **整幅画面** 画进后备缓冲，不能"静态部分只画一次"，否则前后缓冲交替出黑屏。
+双缓冲下每帧必须把 **整幅画面** 画进后备缓冲，不能"静态部分只画一次"，否则前后缓冲交替出黑屏。
 
 ## 图片背景
 
@@ -59,12 +58,11 @@ mxconfig.double_buff = true;            // 单缓冲整帧重画必然每秒黑�
 
 ## WuyongLab 原工程说明
 
-这个目录下只放了说明文件，源码（约 100 KB 的单文件草图 + 56 KB 的 `web_ui.h`）没有上传，原因：
+这个目录下目前只放了说明文件，源码（约 100 KB 的单文件草图 + 56 KB 的 `web_ui.h`）未上传：
 
 - 它必须配合原项目的 `gfx/` 资产头文件（`gfx/assets.h`、`gfx/Super_Mario_Bros__24pt7b.h`、`gfx/cf0x06_assets.h`、`gfx/PKMN_RBYGSC4pt7b.h`）以及 `project_identity.h/.cpp`、`integrity_guard.h` 才能编译，这些文件不在仓库内，单独拉下来也编不过。
-- 单文件体量太大，不适合塞在仓库根目录。
 
-它的实际改动已全部记录在 `docs/` 下两份文档里。如果确实需要归档源码，在本地把 `WuyongLab_ESP32S3_PixelClock_v1_0.ino` 和 `web_ui.h` 放进这个目录后 `git add / commit / push` 即可。
+它的实际改动已全部记录在 `docs/` 下两份文档里。需要归档源码时，在本地把 `WuyongLab_ESP32S3_PixelClock_v1_0.ino` 和 `web_ui.h` 放进这个目录，`git add / commit / push` 即可。
 
 ## License
 
