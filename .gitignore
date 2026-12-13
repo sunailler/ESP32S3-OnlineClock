@@ -1,0 +1,13 @@
+# Arduino
+build/
+*.bin
+*.elf
+*.map
+
+# 本地生成
+__pycache__/
+*.pyc
+
+# 系统
+.DS_Store
+Thumbs.db
