@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PixelClockRemote"
+rootProject.name = "PixelClockApp"
 include(":app")
