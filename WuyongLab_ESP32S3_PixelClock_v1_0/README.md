@@ -1,14 +1,14 @@
-# WuyongLab 128×64 像素时钟 · 动图 + TXT 小说版
+# WuyongLab 128×64 像素时钟 · 动图 + TXT 小说 + OTA 在线升级
 
 在 WuyongLab_ESP32S3_PixelClock_v1_0（已适配 128×64、已加 IP 显示与复位诊断）基础上，
-新增了 **GIF / 动态 WebP 动图** 表盘，以及 **TXT 小说滚动播放** 表盘。
+新增了 **GIF / 动态 WebP 动图** 表盘、**TXT 小说滚动播放** 表盘，以及 **OTA 在线升级**（以后不用插线烧录）。
 
 ## 怎么用
 
-1. 把本文件夹里的三个文件（`WuyongLab_ESP32S3_PixelClock_v1_0.ino`、`web_ui.h`、`novel_font.h`）
+1. 把本文件夹里的四个文件（`WuyongLab_ESP32S3_PixelClock_v1_0.ino`、`web_ui.h`、`novel_font.h`、`partitions.csv`）
    复制进你原来那个工程文件夹，覆盖同名文件。**`gfx/` 文件夹保持不动**（Mario / Pokemon 素材还在里面）。
-2. Arduino IDE：板型 `ESP32S3 Dev Module`、Flash `16MB`、PSRAM `OPI PSRAM`、
-   Partition `16M Flash (3MB APP/9.9MB FATFS)`、Upload 921600、USB CDC On Boot 关闭。
+2. Arduino IDE：板型 `ESP32S3 Dev Module`、Flash `16MB`、PSRAM `OPI PSRAM`、Upload 921600、USB CDC On Boot 关闭。
+   **分区表不用在菜单里选**：草图目录里放了 `partitions.csv`，IDE 会自动用它（两个 4MB 应用区 + 7.9MB LittleFS）。
 3. 打开串口 115200 看到 IP 后，手机或电脑浏览器进 `http://设备IP/studio`，
    点顶部 **动图** 或 **TXT 小说** 标签。
 
@@ -46,3 +46,28 @@ GPIO14：短按息屏，长按 1.2 秒屏上显示本机 IP 8 秒。
 
 这块屏 + ESP32-S3 在 WiFi 发射瞬间电流会跳到 300mA 以上，电脑 USB 口带不动会掉压重启（屏闪、乱跳）。
 换 5V/2A 手机充电器供电即稳定。
+## OTA 在线升级
+
+分区表改成 `app0 / app1` 两个 4MB 槽 + `otadata`，升级时写"另一个"槽，写坏了还能跑回旧的。
+
+三个入口，都在浏览器 `http://设备IP/studio` → 顶部 **固件升级** 标签：
+
+1. **上传 .bin（最稳，不依赖外网）**：Arduino IDE → 项目 → 导出已编译的二进制文件，
+   生成 `WuyongLab_ESP32S3_PixelClock_v1_0.ino.bin`，选它 → 上传 .bin 升级 → 进度条走完自动重启。
+2. **检查更新 / 下载并安装**：设备自己去取 `firmware/version.txt` 比对版本，有新版本就下 `firmware/PixelClock_<版本>.bin`。
+   默认地址是 `https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware`，
+   国内被墙的话在"更新地址"里换成镜像或自己的服务器，点保存会写进 NVS。
+3. **串口救砖**：OTA 写失败不会砖，串口重烧即可。
+
+发版的约定（要设备自动更新就照这个来）：
+
+- 改 `#define FW_VERSION "1.3.0"` 里的版本号
+- 把导出的 .bin 改名成 `PixelClock_<版本>.bin` 放进 `firmware/`
+- `firmware/version.txt` 写成同一个版本号
+
+注意：
+
+- **刷这一版必须用 USB 线**（分区表变了，OTA 还没生效）。刷完 LittleFS 会重新格式化，
+  之前传的图片/动图/小说要重传一次。
+- 升级过程屏会卡住几十秒（在下 2MB 多固件），进度条走完自动重启，别断电。
+- 证书不校验（`setInsecure`），省 40KB RAM；固件完整性由 Update 的长度校验兜底，只往这个仓库的地址拉就没事。

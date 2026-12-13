@@ -21,7 +21,7 @@ static const char STUDIO_HTML[] PROGMEM = R"HTML(
 <body>
 <div class="top"><div class="topin">
   <div class="titleline"><div><h1>媒体工作室</h1><div class="subtitle">{{PROJECT_CREDIT}} · v1.0</div></div><span id="device" class="pill">读取状态…</span></div>
-  <div class="tabs" role="tablist"><button data-tab="carousel" class="active"><span class="tabFull">图片轮播</span><span class="tabShort">图片</span></button><button data-tab="paint"><span class="tabFull">像素画板</span><span class="tabShort">画板</span></button><button data-tab="clock"><span class="tabFull">自定义时钟</span><span class="tabShort">时钟</span></button><button data-tab="anim"><span class="tabFull">动图</span><span class="tabShort">动图</span></button><button data-tab="novel"><span class="tabFull">TXT 小说</span><span class="tabShort">TXT</span></button><button id="backBtn" class="alt"><span class="tabFull">设备设置</span><span class="tabShort">设置</span></button></div>
+  <div class="tabs" role="tablist"><button data-tab="carousel" class="active"><span class="tabFull">图片轮播</span><span class="tabShort">图片</span></button><button data-tab="paint"><span class="tabFull">像素画板</span><span class="tabShort">画板</span></button><button data-tab="clock"><span class="tabFull">自定义时钟</span><span class="tabShort">时钟</span></button><button data-tab="anim"><span class="tabFull">动图</span><span class="tabShort">动图</span></button><button data-tab="novel"><span class="tabFull">TXT 小说</span><span class="tabShort">TXT</span></button><button data-tab="ota"><span class="tabFull">固件升级</span><span class="tabShort">OTA</span></button><button id="backBtn" class="alt"><span class="tabFull">设备设置</span><span class="tabShort">设置</span></button></div>
   <div id="msg" class="status" aria-live="polite"></div>
 </div></div>
 
@@ -50,6 +50,18 @@ static const char STUDIO_HTML[] PROGMEM = R"HTML(
     <div class="row"><span id="novelInfo" class="pill">未选择</span><button id="novelUpload" class="good" disabled>上传到屏</button><button id="novelShow" class="alt">在屏上显示</button></div>
     <div class="row"><button id="novelPlay" class="alt">继续</button><button id="novelPause" class="alt">暂停</button><button id="novelSlow" class="alt">慢一点</button><button id="novelFast" class="alt">快一点</button><button id="novelResetBtn" class="danger">从头开始</button></div>
     <pre id="novelPreview" style="max-height:220px;overflow:auto;white-space:pre-wrap;background:#0b1722;border:1px solid var(--line);border-radius:6px;padding:8px;margin:0;font-size:13px;line-height:1.5;color:#cfe3f5">选了文件点“读取并预览”，这里显示开头。</pre>
+  </div>
+</section>
+
+<section id="panel-ota" class="panel">
+  <div class="card"><h2>固件在线升级（OTA）</h2>
+    <p class="help">第一次刷这一版仍然要用 USB 线（分区表改成了两个 4MB 应用区）。从这一版起，以后改代码只要在 IDE 里「项目 → 导出已编译的二进制文件」，把生成的 .bin 传上来就行，不用再插线。</p>
+    <div class="row"><span class="pill" id="otaVer">版本 -</span><span class="pill" id="otaFree">-</span><span class="pill" id="otaMsg">就绪</span></div>
+    <div class="row"><label style="min-width:78px">更新地址</label><input id="otaBase" type="text" placeholder="https://.../firmware" style="flex:1"><button id="otaSaveBase" class="alt">保存</button></div>
+    <div class="row"><button id="otaCheck" class="alt">检查更新</button><button id="otaPull" class="good" disabled>下载并安装</button></div>
+    <div class="row"><div style="flex:1;height:8px;background:#0b1722;border:1px solid var(--line);border-radius:4px;overflow:hidden"><div id="otaBar" style="height:100%;width:0;background:#2ecc71;transition:width .3s"></div></div></div>
+    <div class="row"><input id="otaFile" type="file" accept=".bin"><button id="otaUpload" class="danger">上传 .bin 升级</button></div>
+    <p class="help">上传的 .bin 建议不超过 4MB（应用区大小）。升级时屏会卡一下、进度条走完自动重启，属正常。</p>
   </div>
 </section>
 
@@ -181,7 +193,7 @@ async function fetchText(url,opt){const r=await fetch(url,opt);const t=await r.t
 function imageDataFrom565(buf,w=W,h=H){const im=new ImageData(w,h);for(let i=0;i<buf.length;i++){const v=buf[i],q=i*4;im.data[q]=((v>>11)&31)*255/31;im.data[q+1]=((v>>5)&63)*255/63;im.data[q+2]=(v&31)*255/31;im.data[q+3]=255}return im}
 
 // ---------- 页面标签 ----------
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));$('panel-'+b.dataset.tab).classList.add('active');if(b.dataset.tab==='clock')loadCustomSlot(ccSlot);if(b.dataset.tab==='anim')refreshAnimSlots();if(b.dataset.tab==='novel')refreshNovelStatus()});
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));$('panel-'+b.dataset.tab).classList.add('active');if(b.dataset.tab==='clock')loadCustomSlot(ccSlot);if(b.dataset.tab==='anim')refreshAnimSlots();if(b.dataset.tab==='novel')refreshNovelStatus();if(b.dataset.tab==='ota')otaRefresh()});
 $('backBtn').onclick=()=>location.href='/';
 
 // ---------- 图片转换与轮播 ----------
@@ -422,6 +434,60 @@ async function refreshNovelStatus(){
     $('novelInfo').textContent=`${(n.size/1024).toFixed(0)}KB · 已读 ${pct}% · 速度 ${n.speed}/10 · ${n.pause?'已暂停':'播放中'}`;
   }catch(e){}
 }
+
+// ---------- 固件升级 ----------
+let otaTimer=null,otaLatestVer='';
+function otaSetMsg(t,bad){const e=$('otaMsg');e.textContent=t;e.style.color=bad?'#ff8a8a':''}
+async function otaRefresh(){
+  try{
+    const j=await (await fetch('/api/ota?'+Date.now())).json();
+    $('otaVer').textContent='当前 '+j.ver;
+    $('otaFree').textContent='可用 '+(j.free/1024/1024).toFixed(1)+'MB';
+    if(!$('otaBase').value)$('otaBase').value=j.base;
+    otaLatestVer=j.latest||'';
+    $('otaBar').style.width=(j.pct||0)+'%';
+    otaSetMsg(j.msg||'就绪',j.state===4);
+    $('otaPull').disabled=!(otaLatestVer&&otaLatestVer!==j.ver);
+    if(j.state===2){if(!otaTimer)otaTimer=setInterval(otaRefresh,1200)}
+    else if(otaTimer){clearInterval(otaTimer);otaTimer=null}
+  }catch(e){}
+}
+$('otaSaveBase').onclick=async()=>{
+  const b=$('otaBase').value.trim();
+  if(!/^https?:\/\//.test(b))return say('地址要 http(s) 开头',true);
+  try{await fetchText('/api/ota/base',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'base='+encodeURIComponent(b)});say('更新地址已保存');otaRefresh()}catch(e){say(e.message,true)}
+};
+$('otaCheck').onclick=async()=>{
+  otaSetMsg('检查中…');
+  try{
+    const r=await fetchText('/api/ota/check');
+    const j=JSON.parse(r);
+    otaLatestVer=j.latest||'';
+    $('otaPull').disabled=!(otaLatestVer&&otaLatestVer!==j.ver);
+    otaSetMsg(j.msg,j.state===4);
+    say(j.msg,!j.state);
+  }catch(e){otaSetMsg(e.message,true)}
+};
+$('otaPull').onclick=async()=>{
+  if(!confirm('开始下载并安装 '+otaLatestVer+' ？装完会自动重启。'))return;
+  try{
+    say(await fetchText('/api/ota/pull',{method:'POST'}));
+    if(!otaTimer)otaTimer=setInterval(otaRefresh,1200);
+  }catch(e){say(e.message,true)}
+};
+$('otaUpload').onclick=async()=>{
+  const f=$('otaFile').files[0];
+  if(!f)return say('先选一个 .bin 文件',true);
+  if(!/\.bin$/i.test(f.name))return say('要 .bin 文件（IDE 导出的二进制）',true);
+  if(!confirm('把 '+f.name+'（'+(f.size/1024/1024).toFixed(1)+'MB）写进设备？'))return;
+  say('正在上传 '+f.name+'，别关页面…');
+  try{
+    const t=await uploadBlob('/api/ota/upload',f,'fw.bin');
+    say(t);
+    otaSetMsg(t,t.indexOf('OK')<0);
+    if(!otaTimer)otaTimer=setInterval(otaRefresh,1200);
+  }catch(e){say(e.message,true);otaSetMsg(e.message,true)}
+};
 
 async function refreshStatus(){try{const s=await(await fetch('/api/status?'+Date.now())).json();device.textContent=`模式 ${s.face}｜图片 ${s.count}/8｜存储 ${s.storage?'正常':'异常'}｜屏幕 ${s.sleep?'已息屏':'已亮屏'}｜动图 ${(s.anims||[]).filter(a=>a.ok).length}/3｜自定义表盘 ${s.customSlot+1}`;$('speed').value=(s.speed/1000).toFixed(1);ccSlot=s.customSlot??ccSlot}catch(e){device.textContent='状态读取失败'}}
 async function refreshAll(){await Promise.all([refreshStatus(),refreshSlots()])}

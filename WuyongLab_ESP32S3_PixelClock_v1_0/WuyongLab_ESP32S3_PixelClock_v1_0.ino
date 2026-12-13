@@ -7,6 +7,9 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <Update.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
@@ -89,6 +92,19 @@ static const char *DEFAULT_NTP = "ntp.aliyun.com";
 struct CustomClockConfig;
 struct CustomClockConfigV1;
 struct BounceBlockState;
+
+// ---- OTA 版本与全局状态 ----
+#define FW_VERSION "1.3.0"
+#define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
+uint8_t otaState = 0;
+uint8_t otaPct = 0;
+String otaMsg = "";
+String otaLatest = "";
+String otaBase = OTA_DEFAULT_BASE;
+bool otaPending = false;
+String otaPendingUrl = "";
+unsigned long otaRestartAt = 0;
+bool otaUploadOk = false;
 
 // 亮度下限：1/32 扫屏每行点亮时间极短，亮度太低（占空比低）肉眼会看成"在闪"。
 static const uint8_t MIN_BRIGHTNESS = 24;
@@ -596,6 +612,7 @@ void loadSettings() {
 #endif
   tzInfo = prefs.getString("tz", DEFAULT_TZ);
   ntpServer = prefs.getString("ntp", DEFAULT_NTP);
+  otaBase = prefs.getString("otaBase", OTA_DEFAULT_BASE);
   brightness = prefs.getUChar("bright", 35);
   // 旧版本会把亮度存成 10（约 4% 占空比），观感就是"在闪"，这里强制抬到下限
   if (brightness < MIN_BRIGHTNESS) brightness = MIN_BRIGHTNESS;
@@ -1492,6 +1509,270 @@ void setScreenSleeping(bool sleepNow) {
     forceMediaRedraw();
     Serial.println("[INFO] Screen awake");
   }
+}
+
+// -------------------- OTA 在线升级 --------------------
+String otaJoin(const String &base, const String &path) {
+  String b = base;
+  while (b.endsWith("/")) b.remove(b.length() - 1);
+  String p = path;
+  if (!p.startsWith("/")) p = "/" + p;
+  return b + p;
+}
+
+String otaEsc(const String &s) {
+  String r;
+  r.reserve(s.length() + 8);
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if ((uint8_t)c < 0x20) continue;
+    if (c == '"' || c == '\\') r += '\\';
+    r += c;
+  }
+  return r;
+}
+
+// 取一个小文本（version.txt），自带 8 秒超时
+bool otaHttpGetText(const String &url, String &body, uint16_t timeoutMs) {
+  HTTPClient http;
+  int code = -1;
+  if (url.startsWith("https://")) {
+    WiFiClientSecure cli;
+    cli.setInsecure();  // 不校验证书，省 40KB RAM；升级包内容由 Update 的长度校验兜底
+    if (http.begin(cli, url)) {
+      http.setTimeout(timeoutMs);
+      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+      code = http.GET();
+      if (code == 200) body = http.getString();
+      http.end();
+    }
+  } else if (url.startsWith("http://")) {
+    WiFiClient cli;
+    if (http.begin(cli, url)) {
+      http.setTimeout(timeoutMs);
+      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+      code = http.GET();
+      if (code == 200) body = http.getString();
+      http.end();
+    }
+  } else {
+    otaMsg = "地址要是 http(s) 开头";
+    return false;
+  }
+  if (code != 200) {
+    otaMsg = (code < 0) ? "连不上更新服务器" : ("HTTP " + String(code));
+    return false;
+  }
+  body.trim();
+  return body.length() > 0;
+}
+
+// 边下边写 flash，写入的是"另一个" app 分区，失败不影响当前运行的系统
+bool otaStreamToFlash(Client &client, const String &url) {
+  HTTPClient http;
+  if (!http.begin(client, url)) {
+    otaMsg = "地址不合法";
+    return false;
+  }
+  http.setTimeout(20000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  int code = http.GET();
+  if (code != 200) {
+    otaMsg = (code < 0) ? "连不上固件地址" : ("HTTP " + String(code));
+    http.end();
+    return false;
+  }
+  int len = http.getSize();
+  if (len <= 0) {
+    otaMsg = "取不到固件大小";
+    http.end();
+    return false;
+  }
+  if (!Update.begin((size_t)len, U_FLASH)) {
+    otaMsg = String("空间不够: ") + Update.errorString();
+    http.end();
+    return false;
+  }
+  Client *stream = http.getStreamPtr();
+  uint8_t buf[1024];
+  size_t written = 0;
+  unsigned long lastData = millis();
+  while (written < (size_t)len) {
+    size_t avail = stream->available();
+    if (avail) {
+      int n = stream->read(buf, avail > sizeof(buf) ? sizeof(buf) : avail);
+      if (n <= 0) break;
+      if (Update.write(buf, (size_t)n) != (size_t)n) {
+        otaMsg = String("写 flash 失败: ") + Update.errorString();
+        Update.abort();
+        http.end();
+        return false;
+      }
+      written += (size_t)n;
+      otaPct = (uint8_t)((uint64_t)written * 100 / (uint64_t)len);
+      lastData = millis();
+    } else {
+      if (millis() - lastData > 20000) break;
+      delay(2);
+    }
+  }
+  http.end();
+  if (written != (size_t)len) {
+    Update.abort();
+    otaMsg = "传输中断 " + String((unsigned)written) + "/" + String(len);
+    return false;
+  }
+  if (!Update.end(true)) {
+    otaMsg = String("校验失败: ") + Update.errorString();
+    return false;
+  }
+  return true;
+}
+
+void otaRunNow(const String &url) {
+  otaState = 2;
+  otaPct = 0;
+  otaMsg = "下载中";
+  bool ok;
+  if (url.startsWith("https://")) {
+    WiFiClientSecure cli;
+    cli.setInsecure();
+    ok = otaStreamToFlash(cli, url);
+  } else if (url.startsWith("http://")) {
+    WiFiClient cli;
+    ok = otaStreamToFlash(cli, url);
+  } else {
+    otaMsg = "地址要是 http(s) 开头";
+    ok = false;
+  }
+  if (ok) {
+    otaState = 3;
+    otaPct = 100;
+    otaMsg = "更新完成，正在重启";
+    otaRestartAt = millis() + 1500;
+  } else {
+    otaState = 4;
+    if (otaMsg.length() == 0) otaMsg = "更新失败";
+  }
+}
+
+void sendOtaState() {
+  String j = "{\"ver\":\"" FW_VERSION "\",\"state\":" + String((int)otaState) +
+             ",\"pct\":" + String((int)otaPct) +
+             ",\"msg\":\"" + otaEsc(otaMsg) +
+             "\",\"latest\":\"" + otaEsc(otaLatest) +
+             "\",\"base\":\"" + otaEsc(otaBase) +
+             "\",\"free\":" + String((unsigned)ESP.getFreeSketchSpace()) + "}";
+  server.send(200, "application/json; charset=utf-8", j);
+}
+
+void handleApiOta() {
+  sendOtaState();
+}
+
+void handleApiOtaCheck() {
+  if (WiFi.status() != WL_CONNECTED) {
+    otaState = 4;
+    otaMsg = "没连上 WiFi";
+    sendOtaState();
+    return;
+  }
+  otaState = 1;
+  otaMsg = "检查中";
+  String body;
+  if (otaHttpGetText(otaJoin(otaBase, "version.txt"), body, 8000)) {
+    int nl = body.indexOf('\n');
+    if (nl > 0) body = body.substring(0, nl);
+    body.trim();
+    otaLatest = body;
+    otaState = 0;
+    otaMsg = (otaLatest == FW_VERSION) ? "已是最新版本" : "发现新版本 " + otaLatest;
+  } else {
+    otaState = 4;
+    if (otaMsg.length() == 0) otaMsg = "检查失败";
+  }
+  sendOtaState();
+}
+
+void handleApiOtaPull() {
+  String url;
+  if (server.hasArg("url") && server.arg("url").length() > 8) {
+    url = server.arg("url");
+  } else if (otaLatest.length() > 0) {
+    url = otaJoin(otaBase, "PixelClock_" + otaLatest + ".bin");
+  }
+  if (url.length() <= 8) {
+    server.send(400, "text/plain; charset=utf-8", "先点检查更新，或者直接传 .bin");
+    return;
+  }
+  otaPendingUrl = url;
+  otaPending = true;
+  otaState = 2;
+  otaPct = 0;
+  otaMsg = "准备下载";
+  server.send(200, "text/plain; charset=utf-8", "开始下载\n" + url);
+}
+
+void handleApiOtaBase() {
+  if (!server.hasArg("base")) {
+    sendOtaState();
+    return;
+  }
+  String b = server.arg("base");
+  b.trim();
+  while (b.endsWith("/")) b.remove(b.length() - 1);
+  if (b.length() > 10) {
+    otaBase = b;
+    prefs.putString("otaBase", otaBase);
+    otaMsg = "更新地址已保存";
+  } else {
+    otaMsg = "地址太短";
+  }
+  sendOtaState();
+}
+
+void handleOtaUploadData() {
+  HTTPUpload &up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    otaUploadOk = false;
+    otaPct = 0;
+    otaState = 2;
+    otaMsg = "写入固件";
+    uint32_t space = ESP.getFreeSketchSpace();
+    if (!Update.begin(space, U_FLASH)) {
+      otaMsg = String("开始失败: ") + Update.errorString();
+    } else {
+      Update.onProgress([](size_t cur, size_t total) {
+        if (total) otaPct = (uint8_t)((uint64_t)cur * 100 / (uint64_t)total);
+      });
+      otaUploadOk = true;
+    }
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (otaUploadOk && Update.write(up.buf, up.currentSize) != up.currentSize) {
+      otaUploadOk = false;
+      otaMsg = String("写失败: ") + Update.errorString();
+    }
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (otaUploadOk && Update.end(true)) {
+      otaState = 3;
+      otaPct = 100;
+      otaMsg = "更新完成，正在重启";
+      otaRestartAt = millis() + 2500;
+    } else {
+      otaState = 4;
+      if (Update.hasError()) otaMsg = String("校验失败: ") + Update.errorString();
+      else if (otaMsg.length() == 0) otaMsg = "升级失败";
+    }
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    otaState = 4;
+    otaMsg = "上传中断";
+  }
+}
+
+void handleOtaUploadDone() {
+  server.send(200, "text/plain; charset=utf-8",
+              (otaState == 3) ? "OK 固件已写入，设备正在重启" : ("FAIL " + otaMsg));
 }
 
 void setupScreenButton() {
@@ -3353,6 +3634,11 @@ void startWebServer() {
   server.on("/api/anim/show", HTTP_POST, handleApiAnimShow);
   server.on("/api/novel/upload", HTTP_POST, handleNovelUploadDone, handleNovelUploadData);
   server.on("/api/novel/ctrl", HTTP_POST, handleNovelCtrl);
+  server.on("/api/ota", HTTP_GET, handleApiOta);
+  server.on("/api/ota/check", HTTP_GET, handleApiOtaCheck);
+  server.on("/api/ota/pull", HTTP_POST, handleApiOtaPull);
+  server.on("/api/ota/base", HTTP_POST, handleApiOtaBase);
+  server.on("/api/ota/upload", HTTP_POST, handleOtaUploadDone, handleOtaUploadData);
   server.on("/api/delete", HTTP_POST, handleApiDelete);
   server.on("/api/carousel", HTTP_POST, handleApiCarousel);
   server.on("/api/show", HTTP_POST, handleApiShow);
@@ -3525,6 +3811,16 @@ void loop() {
   processTimeSync();
 
   if (rebootAtMs > 0 && timeReached(rebootAtMs)) ESP.restart();
+
+  // OTA：下载放到 loop 里做，避免 Web 请求超时
+  if (otaPending) {
+    otaPending = false;
+    otaRunNow(otaPendingUrl);
+  }
+  if (otaRestartAt > 0 && timeReached(otaRestartAt)) {
+    otaRestartAt = 0;
+    ESP.restart();
+  }
 
   if (wifiReconnectPending && timeReached(wifiReconnectAtMs)) {
     wifiReconnectPending = false;
