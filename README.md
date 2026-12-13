@@ -1,69 +1,47 @@
-# ESP32-S3 OnlineClock — 128×64 HUB75E 像素时钟
+# 纯在线时钟（ESP32-S3 + 128×64 P2.5 HUB75E）
 
-用 **ESP32-S3-N16R8**（16MB Flash + 8MB OPI PSRAM）驱动 **128×64 室内 P2.5 HUB75E** 屏，做一个开机直连路由器、SNTP 对时的在线时钟。
+一块 128×64 的 P2.5 室内全彩 LED 屏，配 ESP32-S3-N16R8，开机自动连 WiFi、SNTP 校时，然后自己走时。四个表盘：七段数字钟、指针钟、星空背景、图片背景，GPIO14 按键切换。
 
-屏型号：`P2.5-12864-2121-32S-V3.4A`，SMD2121，1/32 扫，行驱 ICN2012 + 列驱 ICN2037（双锁存，无需 FM6126A 初始化）。
+## 仓库内容
 
-## 工程目录
-
-| 目录 | 用途 |
+| 目录 | 说明 |
 |---|---|
-| `OnlineClock_128x64/` | **主工程**。纯 STA 直连、无热点无网页服务，4 个表盘 |
-| `PanelTest128x64/` | 静态画面测试，验证屏体本身与扫描参数 |
-| `PanelTest128x64_WiFi/` | 双缓冲 + 周期重绘 + 可选热点对照测试 |
-| `WuyongLab_ESP32S3_PixelClock_v1_0/` | 原始 PixelClock 工程移植到 128×64 的版本（本仓库只放说明文件） |
-| `docs/` | 适配与抗闪改动清单 |
+| `OnlineClock_128x64/` | **主线工程**：纯 STA 联网 + 4 表盘 + 图片背景 + 射频关闭 |
+| `PanelTest128x64/` | 静态测试草图：验证屏能不能稳定点亮（最小依赖） |
+| `PanelTest128x64_WiFi/` | 带 WiFi 的双缓冲测试：用来对比"联网前后会不会闪" |
+| `docs/` | 128×64 适配改动清单、抗闪改动说明 |
+| `WuyongLab_ESP32S3_PixelClock_v1_0/` | 原「像素时钟」工作室工程说明（源码未上传，原因见目录内 README） |
 
-## 快速开始
+## 硬件
 
-1. Arduino IDE 2.x，板型选 **ESP32S3 Dev Module**
-2. Flash Size = **16MB**，PSRAM = **OPI PSRAM**（选错起不来）
-3. Partition = `16M Flash (3MB APP/9.9MB FATFS)`
-4. Upload Speed = 921600
-5. 把 `OnlineClock_128x64.ino` 里的 `WIFI_SSID` / `WIFI_PASS` 改成你自己的 2.4GHz 网络
+- 开发板：泰斯凯/智赞 ESP32-S3-N16R8（16MB Flash + 8MB OPI PSRAM），CH343P 串口
+- 屏：P2.5-12864-2121-32S-V3.4A，128×64 点，1/32 扫，ICN2012 行驱 + ICN2037 列驱
+- 按键：GPIO14 → GND（内部上拉）
 
-> 仓库里的 WiFi 名和密码是占位符 `YOUR_WIFI_SSID` / `YOUR_WIFI_PASSWORD`，必须改。
-
-## 主工程功能
-
-- 四个表盘，GPIO14 短按循环：数字钟 / 指针钟 / 星空背景 / 图片背景
-- 长按 1 秒：调出 IP 页 5 秒
-- 断网不影响走时（RTC 续走），右上角状态点：绿=在线，橙=离线
-- 复位诊断：`RTC_DATA_ATTR` 启动计数 + `esp_reset_reason`，屏上 / 串口都能看
-
-## 引脚（已实测点亮）
+### 引脚
 
 ```
-R1=4  G1=5  B1=6   R2=7  G2=15 B2=16
-A=17  B=18  C=8    D=9   E=10
-CLK=11  LAT=12  OE=13      按键=14 (INPUT_PULLUP, 另一端接 GND)
+R1=4  G1=5  B1=6  R2=7  G2=15  B2=16
+A=17  B=18  C=8  D=9  E=10
+CLK=11  LAT=12  OE=13
 ```
 
-## 三条硬规则（踩过的坑）
+## 烧录
+
+Arduino IDE，板型 `ESP32S3 Dev Module`，Flash 16MB，**PSRAM 选 OPI PSRAM**，Upload Speed 921600。
+
+> 仓库里的 WiFi 名和密码是 `YOUR_WIFI_SSID` / `YOUR_WIFI_PASSWORD` 占位符，烧之前改成自己的（只能连 2.4G）。
+
+## 踩过的三条硬规则
 
 ```cpp
-#define BRIGHTNESS  32                  // 低于 24，1/32 扫的低占空比会肉眼可见抖动
-mxconfig.i2sspeed = HUB75_I2S_CFG::HZ_10M;
-mxconfig.min_refresh_rate = 60;         // 绝对不能填 0，0 会算出异常像素时钟 → 黑屏/乱闪
-mxconfig.double_buff = true;            // 单缓冲整帧重画必然每秒黑一下
+mxconfig.min_refresh_rate = 60;   // 绝对不能填 0
+mxconfig.double_buff      = true; // 双缓冲下每帧必须整幅重画
+#define BRIGHTNESS 32             // 低于 24 会明显看到抖动
 ```
 
-双缓冲下每帧必须把 **整幅画面** 画进后备缓冲，不能"静态部分只画一次"，否则前后缓冲交替出黑屏。
+详细的烧录参数、表盘说明、图片背景制作、排查表都在 `OnlineClock_128x64/README.md`。
 
-## 图片背景
+## 许可证
 
-`OnlineClock_128x64/make_bg_rgb565.py` 把任意图片转成 128×64、RGB565、16384 字节的 `bg.rgb565`，用 **ESP32 LittleFS Data Upload** 传到板子文件系统，第四个表盘就会以它为底图。
-
-没有该文件时自动用深蓝渐变兜底，不会黑屏。
-
-## WuyongLab 原工程说明
-
-这个目录下目前只放了说明文件，源码（约 100 KB 的单文件草图 + 56 KB 的 `web_ui.h`）未上传：
-
-- 它必须配合原项目的 `gfx/` 资产头文件（`gfx/assets.h`、`gfx/Super_Mario_Bros__24pt7b.h`、`gfx/cf0x06_assets.h`、`gfx/PKMN_RBYGSC4pt7b.h`）以及 `project_identity.h/.cpp`、`integrity_guard.h` 才能编译，这些文件不在仓库内，单独拉下来也编不过。
-
-它的实际改动已全部记录在 `docs/` 下两份文档里。需要归档源码时，在本地把 `WuyongLab_ESP32S3_PixelClock_v1_0.ino` 和 `web_ui.h` 放进这个目录，`git add / commit / push` 即可。
-
-## License
-
-个人项目，代码可自由参考。第三方库版权归原作者。
+个人项目，随意参考。
