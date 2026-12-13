@@ -13,13 +13,14 @@
  *    PSRAM        : OPI PSRAM          ← 选错会直接起不来
  *    Partition    : 16M Flash (3MB APP/9.9MB FATFS) 或 Huge APP 均可
  *    Upload Speed : 921600
+ *    USB CDC On Boot : Disabled（否则串口只剩ROM那几行）
  *
- *  工作方式（和原来那套"配网 + 网页工作室"完全解耦）
- *    1. 开机用家里路由器直连（STA 模式），不再开热点、不再跑 DNS 强制门户、不再跑 WebServer
- *    2. 连上后 SNTP 校时，之后靠 ESP32 内部 RTC 走时；掉线也不影响走时，只影响校时精度
- *    3. 每秒重画一整帧（数字钟；双缓冲，前后缓冲内容始终一致，不会一块有图一块空白）
- *    4. 实体按键 GPIO14：短按循环 数字钟 / 指针钟 / 星空背景 / 图片背景
- *       长按 1 秒：调出 IP 页 5 秒
+ *  工作方式
+ *    1. 开机直连 2.4G 路由器（STA），不开热点、不跑 DNS 门户、不跑 WebServer
+ *    2. 连上后 SNTP 校时，之后靠 ESP32 内部 RTC 走时；掉线也不影响走时
+ *    3. 每秒重画一整帧（双缓冲，前后缓冲内容始终一致）
+ *    4. 校时成功后等 20 秒关掉射频，之后每 6 小时开一次重新校时（可关）
+ *    5. 实体按键 GPIO14：短按循环 4 个表盘；长按 1 秒看 IP 页
  *
  *  已知必须遵守的三条（踩过的坑）
  *    · min_refresh_rate 不能填 0（库要用它算像素时钟，0 会算出异常时钟 → 黑屏/乱闪）
@@ -45,10 +46,19 @@
 #define FACE_COUNT   4
 
 // ---------------------------- 用户参数 --------------------------------------
-#define WIFI_SSID   "YOUR_WIFI_SSID"
+#define WIFI_SSID   "YOUR_WIFI_SSID"      // 2.4G 网络名，纯英文
 #define WIFI_PASS   "YOUR_WIFI_PASSWORD"
-// 如果上面这行在你的编译器里出现中文乱码/连不上，可以改用 UTF-8 转义写法，例如：
-// #define WIFI_SSID   "\xe4\xbd\xa0\xe7\x9a\x84\xe7\xbd\x91\xe7\xbb\x9c\xe5\x90\x8d"
+
+// ---- 抗闪总开关（先只动这一个）----
+// 1 = 校时成功后关掉 WiFi 射频，只留 RTC 走时；每隔 RF_RESYNC_HOURS 小时开一次重新校时
+//     射频是"不定时闪一下"最常见的来源：每次收发都是一次几十毫安的电流尖峰 + DMA 抢总线
+// 0 = 常连（旧行为）
+#define RF_OFF_AFTER_SYNC 1
+#define RF_RESYNC_HOURS   6
+#define RF_UP_HOLD_MS     20000UL        // 射频起来后留 20 秒，够看完 IP 页 / 校时
+#define RF_SYNC_TIMEOUT_MS 90000UL       // 90 秒还没校上就重连
+// 8.5dBm 省电但穿透差；如果一直卡在 JOIN WIFI 连不上，把这里改成 0 用满功率
+#define USE_LOW_TX_POWER  1
 
 #define TZ_STRING   "CST-8"        // 北京时间（UTC+8）
 #define PI_F        3.14159265f
@@ -62,7 +72,7 @@
 #define USE_DOUBLE_BUFFER true
 
 #define FRAME_MS    1000           // 正常走时时，每秒重画一整帧
-#define SPLASH_MS   150            // 未校时时的提示画面刷新间隔
+#define SPLASH_MS   400            // 未校时提示页刷新间隔（放慢，减少整帧翻转次数）
 
 // ---------------------------- 引脚（已实测可点亮） ---------------------------
 #define R1_PIN  4
@@ -86,8 +96,8 @@
 MatrixPanel_I2S_DMA *display = nullptr;
 
 // ---------------------------- 复位诊断 --------------------------------------
-// RTC_DATA_ATTR 变量在复位/看门狗后不清零，只有真正断电才归零，
-// 用来判断"跳到同步页"到底是重启，还只是画面问题。
+// RTC_DATA_ATTR 变量在复位/看门狗后不清零，只有真正断电才归零。
+// 屏上开机页的 B<RST> 和串口 [BOOT] 行都靠它判断到底是重启还是画面问题。
 RTC_DATA_ATTR uint32_t bootCount = 0;
 uint8_t  lastResetCode = 0;
 
@@ -119,6 +129,12 @@ unsigned long lastFrameMs     = 0;
 unsigned long lastWifiCheckMs = 0;
 unsigned long lastNtpRetryMs  = 0;
 
+// 射频开关状态
+unsigned long lastIpPollMs  = 0;
+bool          radioOff      = false;
+unsigned long radioUpSince  = 0;
+unsigned long lastResyncMs  = 0;
+
 int      lastDrawnSecond = -1;
 int      lastDrawnMinute = -1;
 
@@ -136,6 +152,12 @@ unsigned long buttonPressMs     = 0;
 // ---------------------------- 颜色 ------------------------------------------
 static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
   return display->color565(r, g, b);
+}
+
+// 右上角状态点：绿=联网在线  橙=在走时但离线  蓝=低干扰模式（射频已主动关闭）
+uint16_t statusColor() {
+  if (radioOff) return rgb(60, 120, 255);
+  return (WiFi.status() == WL_CONNECTED) ? rgb(0, 220, 90) : rgb(230, 150, 30);
 }
 
 // ---------------------------- HUB75 初始化 ----------------------------------
@@ -277,11 +299,6 @@ void drawDigitalClock(const struct tm &t) {
   display->setCursor(92, 50);
   display->print(secBuf);
 
-  // 极小的启动次数：突然变大就说明板子重启过（不是画面问题）
-  display->setTextColor(rgb(45, 60, 70));
-  display->setCursor(74, 50);
-  display->printf("n%lu", (unsigned long)bootCount);
-
   // 秒进度条（1 秒走一格，视觉上不抖）
   int barX = 6, barW = 116, barY = 60, barH = 2;
   display->drawFastHLine(barX, barY, barW, rgb(0, 30, 40));
@@ -289,11 +306,8 @@ void drawDigitalClock(const struct tm &t) {
   if (fillW > barW) fillW = barW;
   if (fillW > 0) display->drawFastHLine(barX, barY, fillW, rgb(0, 190, 255));
 
-  // 状态点（右上角）：绿=联网且已校时，橙=在走时但已离线，红=还没拿到时间
-  uint16_t stColor;
-  if (WiFi.status() == WL_CONNECTED) stColor = rgb(0, 220, 90);
-  else                               stColor = rgb(230, 150, 30);
-  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, stColor);
+  // 状态点（右上角）：绿=在线，橙=离线，蓝=低干扰模式
+  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, statusColor());
 }
 
 // ---------------------------- 画面：指针钟 -----------------------------------
@@ -334,13 +348,12 @@ void drawAnalogClock(const struct tm &t) {
 
   display->fillRect(cx - 1, cy - 1, 4, 4, rgb(200, 220, 230));
 
-  uint16_t stColor = (WiFi.status() == WL_CONNECTED) ? rgb(0, 220, 90) : rgb(230, 150, 30);
-  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, stColor);
+  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, statusColor());
 }
 
 // ---------------------------- 图片背景（LittleFS） ----------------------------
 // 文件路径：/bg.rgb565，规格 128×64，每像素 2 字节 RGB565，共 16384 字节。
-// 没有这个文件时，星空/图片两个表盘会用内置渐变兜底，不会黑屏。
+// 没有这个文件时，图片表盘会用内置渐变兜底，不会黑屏。
 void loadBackgroundImage() {
   if (bgFsChecked) return;
   bgFsChecked = true;
@@ -392,8 +405,7 @@ void drawStarfield(const struct tm &t) {
     if (c > 200 && x < PANEL_RES_X - 1) display->drawPixel(x + 1, y, col);
   }
   drawCenterTime(t, rgb(230, 240, 255));
-  uint16_t st = (WiFi.status() == WL_CONNECTED) ? rgb(0, 220, 90) : rgb(230, 150, 30);
-  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, st);
+  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, statusColor());
 }
 
 // ---------------------------- 表盘：图片背景 ---------------------------------
@@ -413,8 +425,7 @@ void drawImageBackground(const struct tm &t) {
     display->print("NO bg.rgb565");
   }
   drawCenterTime(t, rgb(255, 255, 255));
-  uint16_t st = (WiFi.status() == WL_CONNECTED) ? rgb(0, 220, 90) : rgb(230, 150, 30);
-  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, st);
+  display->fillRect(PANEL_RES_X - 7, 0, 4, 4, statusColor());
 }
 
 // ---------------------------- 画面：未校时提示 ---------------------------------
@@ -433,10 +444,14 @@ void drawSplash(unsigned long nowMs) {
   display->setTextSize(1);
   display->setTextColor(rgb(120, 160, 175));
   display->setCursor(10, 44);
-  if (WiFi.status() == WL_CONNECTED && ipStr.length() > 0) {
-    // 连上后直接把 IP 打出来，手机输入浏览器就能打开，不用再翻路由后台
+  if (ipStr.length() > 0) {
+    // 连上过一次就把 IP 缓存下来，之后关射频也照样能显示
     display->setTextColor(rgb(255, 235, 120));
     display->printf("IP %s", ipStr.c_str());
+    if (radioOff) {
+      display->setTextColor(rgb(60, 120, 255));
+      display->print(" OFF");
+    }
   } else {
     display->print(WiFi.status() == WL_CONNECTED ? "SYNC NTP" : "JOIN WIFI");
     for (int i = 0; i < phase; i++) {
@@ -444,11 +459,12 @@ void drawSplash(unsigned long nowMs) {
     }
   }
 
-  // 诊断行：B=本次上电后第几次启动，RST=上次复位原因
+  // 诊断行：B=本次上电后第几次启动，RST=上次复位原因，W=WiFi.status()
   display->setTextColor(rgb(90, 110, 125));
   display->setCursor(10, 54);
-  display->printf("B%lu RST %s", (unsigned long)bootCount,
-                  resetReasonText((esp_reset_reason_t)lastResetCode));
+  display->printf("B%lu %s W%d", (unsigned long)bootCount,
+                  resetReasonText((esp_reset_reason_t)lastResetCode),
+                  (int)WiFi.status());
 }
 
 // ---------------------------- 主画面调度 -------------------------------------
@@ -537,11 +553,33 @@ void handleButton() {
 }
 
 // ---------------------------- WiFi ------------------------------------------
+void radioDown() {
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  radioOff = true;
+  Serial.printf("[RF] off  (uptime %lus, heap %u)\n",
+                millis() / 1000UL, (unsigned)ESP.getFreeHeap());
+}
+
+void radioUp() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(true);
+#if USE_LOW_TX_POWER
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+#endif
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  radioOff    = false;
+  radioUpSince = millis();
+  Serial.println("[RF] on");
+}
+
 void startWiFi() {
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);          // 开 modem sleep：射频发射占比更低，对 DMA 干扰最小
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // 降发射功率：减少瞬间电流冲击（供电裕量小的板子尤其明显）
+#if USE_LOW_TX_POWER
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);  // 降发射功率：减少瞬间电流冲击；弱信号处连不上就关掉
+#endif
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.printf("[WiFi] joining \"%s\"\n", WIFI_SSID);
 }
@@ -559,6 +597,46 @@ void refreshIp() {
 }
 
 void maintainWiFi() {
+#if RF_OFF_AFTER_SYNC
+  // 模式 A：射频平时关着，只在"还没校上"和"到点重新校时"时开
+  if (radioOff) {
+    if (millis() - lastResyncMs >= (unsigned long)RF_RESYNC_HOURS * 3600000UL) {
+      lastResyncMs = millis();
+      radioUp();
+      configTzTime(TZ_STRING, "ntp.aliyun.com", "ntp1.aliyun.com", "pool.ntp.org");
+    }
+    return;
+  }
+
+  // 射频开着：每 2 秒把 IP 抓一次，连上就能立刻显示
+  if (millis() - lastIpPollMs > 2000) {
+    lastIpPollMs = millis();
+    refreshIp();
+  }
+
+  if (timeSynced) {
+    if (radioUpSince != 0 && millis() - radioUpSince > RF_UP_HOLD_MS) {
+      refreshIp();          // 最后再刷一次 IP，关射频后靠缓存显示
+      radioDown();
+      radioUpSince = 0;
+    }
+    return;
+  }
+
+  // 还没拿到时间：分两种情况处理，别干等着
+  if (millis() - lastWifiCheckMs > 20000) {
+    lastWifiCheckMs = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.printf("[WiFi] retry, status=%d\n", (int)WiFi.status());
+      WiFi.disconnect();
+      WiFi.begin(WIFI_SSID, WIFI_PASS);
+    } else {
+      Serial.println("[NTP] re-init (connected but no time)");
+      configTzTime(TZ_STRING, "ntp.aliyun.com", "ntp1.aliyun.com", "pool.ntp.org");
+    }
+  }
+  return;
+#else
   if (millis() - lastWifiCheckMs < 20000) return;
   lastWifiCheckMs = millis();
 
@@ -577,6 +655,7 @@ void maintainWiFi() {
   WiFi.disconnect();
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.println("[WiFi] retry...");
+#endif
 }
 
 // ---------------------------- setup -----------------------------------------
@@ -611,6 +690,8 @@ void setup() {
 
   lastWifiCheckMs = millis();
   lastNtpRetryMs  = millis();
+  radioUpSince    = millis();
+  lastResyncMs    = 0;      // 0 表示"当前射频是开着的"，不参与唤醒计时
 }
 
 // ---------------------------- loop ------------------------------------------
@@ -618,6 +699,17 @@ void loop() {
   handleButton();
   maintainWiFi();
   renderFrame(false);
+
+  // 每秒一次串口状态：uptime / WiFi 状态 / RSSI / 堆 / 是否已校时
+  static unsigned long lastDiag = 0;
+  if (millis() - lastDiag >= 1000) {
+    lastDiag = millis();
+    Serial.printf("[T] %lus W=%d rssi=%d heap=%u synced=%d rf=%s\n",
+                  millis() / 1000UL, (int)WiFi.status(),
+                  (WiFi.status() == WL_CONNECTED) ? (int)WiFi.RSSI() : 0,
+                  (unsigned)ESP.getFreeHeap(), timeSynced ? 1 : 0,
+                  radioOff ? "off" : "on");
+  }
 
   // 主循环限速，避免空转空耗
   static unsigned long lastIdle = 0;
