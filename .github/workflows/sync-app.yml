@@ -1,0 +1,26 @@
+name: sync-app
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-app.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: replace android-app
+        run: |
+          curl -fsSL -o /tmp/a.zip https://aka.doubaocdn.com/s/XCx0XXAM3s
+          ls -l /tmp/a.zip
+          rm -rf android-app
+          unzip -o /tmp/a.zip -d .
+          find android-app -type f | sort
+      - name: commit
+        run: |
+          git config user.name 'sunailler'
+          git config user.email 'sunailler@gmail.com'
+          git add -A
+          git commit -m 'feat(app): 1.1.0 零依赖重写，适配 128x64 固件接口' || echo nochange
+          git push
