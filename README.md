@@ -25,7 +25,7 @@
 |---|---|
 | `WuyongLab_ESP32S3_PixelClock_v1_0/` | **主线固件**：原 WuyongLab/Clockwise 工程 128×64 移植版，10 个表盘 + 动图 + 小说 + OTA |
 | `firmware/` | OTA 发版目录：`version.txt` 写版本号，`PixelClock_<版本>.bin` 放固件 |
-| `android-app/` | 安卓遥控 App 源码（Kotlin + OkHttp，**WIP：能编译，真机启动崩溃待查**） |
+| `android-app/` | 安卓遥控 App v1.1.0（Kotlin，零第三方依赖）：设备状态 / 128×64 画板 / 图片与动图 / 小说 / OTA |
 | `tools/partition-scheme/` | 16MB 自定义分区表 + Windows 一键脚本（解决 "Sketch too big"） |
 | `OnlineClock_128x64/` | 早期自研工程：纯 STA 联网 + 4 表盘 |
 | `PanelTest128x64/` | 最小依赖点屏测试，用来验证屏能不能稳定亮 |
@@ -112,6 +112,12 @@ OTA 有三个入口：
 
 发版就把新 `.bin` 和 `version.txt` 一起提交到 `firmware/`。
 
+## 手机 App
+
+`android-app/` 是配套的安卓遥控台，v1.1.0 重写成 Kotlin + 平台 View、零第三方依赖：设备状态与表盘切换、128×64 画板（可边画边推）、图片 8 槽与 GIF 动图 3 槽、TXT 小说与播放控制、OTA 与重启。
+
+交互结构参考 `WuyongLab/Naodong-Clock`，但协议按本项目固件重写：那个仓库只有 64×64 固件与 Platform API 1.12，且 README 里提到的 `01_APP/` 并未提交，没有可直接复用的 App 源码。对照表见 `android-app/README.md`。
+
 ## 踩过的坑
 
 1. **Arduino IDE 会自动插函数原型**，插在"第一个函数定义"之前。所以任何函数都不能写在结构体定义上面，否则会 `'CustomClockConfig' was not declared`。
@@ -121,7 +127,7 @@ OTA 有三个入口：
 
 ## 已知问题
 
-- 安卓 App 真机启动闪退，尚在定位（v1.0.1 已加入崩溃捕获与兜底报错页）。
+- 安卓 App 没有 mDNS 自动发现，只能手填 IP；路由器重启换了地址要重填。
 - 动图只吃 GIF，动态 WebP 会在拆帧阶段报错。
 - 小说单本 2MB 上限，超出请分卷。
 
