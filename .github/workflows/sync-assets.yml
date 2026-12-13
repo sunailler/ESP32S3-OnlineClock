@@ -1,0 +1,25 @@
+name: sync-assets
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-assets.yml'
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch and unpack
+        run: |
+          curl -fsSL -o /tmp/p.zip https://aka.doubaocdn.com/s/FS0FNmqEpV
+          ls -l /tmp/p.zip
+          unzip -o /tmp/p.zip -d .
+          ls -1
+      - name: commit
+        run: |
+          git config user.name 'sunailler'
+          git config user.email 'sunailler@gmail.com'
+          git add -A
+          git commit -m 'feat: 上传安卓 App 源码与 16MB 分区表工具' || echo nochange
+          git push
