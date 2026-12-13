@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">像素时钟</string>
+    <string name="tab_clock">表盘</string>
+    <string name="tab_media">图片动图</string>
+    <string name="tab_novel">小说</string>
+    <string name="tab_settings">设置</string>
+</resources>

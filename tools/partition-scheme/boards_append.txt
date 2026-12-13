@@ -1,0 +1,5 @@
+
+# PixelClock 128x64 - 16MB flash: 4MB app0 + 4MB app1 + 8MB LittleFS
+esp32s3.menu.PartitionScheme.pixelclock16m=16M Flash - 4MB APP x2 / 8MB LittleFS
+esp32s3.menu.PartitionScheme.pixelclock16m.build.partitions=pixelclock16m
+esp32s3.menu.PartitionScheme.pixelclock16m.upload.maximum_size=4194304

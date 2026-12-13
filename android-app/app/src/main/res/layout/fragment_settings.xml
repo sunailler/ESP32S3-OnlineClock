@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <LinearLayout style="@style/Card">
+
+            <TextView style="@style/Title" android:text="设备地址" />
+
+            <EditText
+                android:id="@+id/editBase"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textUri"
+                android:hint="192.168.124.2"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnTest"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="测试连接" />
+
+                <Button
+                    android:id="@+id/btnSaveBase"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="保存" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Hint"
+                android:text="就在串口日志或开机屏上看 IP。手机和屏要在同一个 2.4G WiFi 下。" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card">
+
+            <TextView style="@style/Title" android:text="设备 WiFi" />
+
+            <EditText
+                android:id="@+id/editSsid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="WiFi 名称（2.4G）"
+                android:inputType="text"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim" />
+
+            <EditText
+                android:id="@+id/editPass"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="WiFi 密码（留空不改）"
+                android:inputType="textPassword"
+                android:textColor="@color/text"
+                android:textColorHint="@color/text_dim" />
+
+            <Button
+                android:id="@+id/btnSaveWifi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="写入设备" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="写进去后设备要重连，IP 可能变，重连后回到这里改地址。" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card">
+
+            <TextView style="@style/Title" android:text="固件升级（OTA）" />
+
+            <TextView
+                android:id="@+id/otaInfo"
+                style="@style/Hint"
+                android:text="读取中…" />
+
+            <Button
+                android:id="@+id/btnOtaCheck"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="检查 GitHub 更新" />
+
+            <Button
+                android:id="@+id/btnOtaPull"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="下载并安装"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnOtaBin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="选 .bin 上传升级" />
+
+            <TextView
+                style="@style/Hint"
+                android:text=".bin 来自 Arduino IDE「项目 → 导出已编译的二进制文件」。传完设备自动重启，比 GitHub 拉取更稳。" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card">
+
+            <TextView style="@style/Title" android:text="上次崩溃" />
+
+            <TextView
+                android:id="@+id/crashText"
+                style="@style/Hint"
+                android:text="没有记录" />
+
+            <Button
+                android:id="@+id/btnClearCrash"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="清空记录" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card">
+
+            <TextView style="@style/Title" android:text="关于" />
+
+            <TextView
+                android:id="@+id/aboutText"
+                style="@style/Hint"
+                android:text="像素时钟遥控器 1.0\n配套固件 WuyongLab_ESP32S3_PixelClock v1.3.0" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

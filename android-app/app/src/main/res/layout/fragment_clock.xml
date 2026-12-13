@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <LinearLayout style="@style/Card" android:orientation="vertical">
+
+            <TextView style="@style/Title" android:text="表盘" />
+
+            <TextView
+                android:id="@+id/faceNow"
+                style="@style/Hint"
+                android:text="当前：-"
+                android:paddingBottom="8dp" />
+
+            <LinearLayout
+                android:id="@+id/faceGrid"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingTop="8dp">
+
+                <Button
+                    android:id="@+id/btnPrev"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="上一个" />
+
+                <Button
+                    android:id="@+id/btnNext"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="下一个" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card" android:orientation="vertical">
+
+            <TextView style="@style/Title" android:text="亮度" />
+
+            <TextView
+                android:id="@+id/brightLabel"
+                style="@style/Hint"
+                android:text="当前亮度 32" />
+
+            <SeekBar
+                android:id="@+id/brightBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="231"
+                android:progress="8" />
+
+            <TextView
+                style="@style/Hint"
+                android:text="低于 24 会明显看到闪，滑块已经从这里起算。" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/Card" android:orientation="vertical">
+
+            <TextView style="@style/Title" android:text="轮播" />
+
+            <TextView
+                android:id="@+id/carouselLabel"
+                style="@style/Hint"
+                android:text="每张停留 5.0 秒" />
+
+            <SeekBar
+                android:id="@+id/carouselBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="38"
+                android:progress="18" />
+
+            <Button
+                android:id="@+id/btnCarousel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="按这个速度轮播" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnReboot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="重启设备"
+            android:textColor="@color/danger" />
+    </LinearLayout>
+</ScrollView>
