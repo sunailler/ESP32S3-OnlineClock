@@ -1,45 +1,48 @@
-# WuyongLab ESP32S3 PixelClock v1.0（128×64 适配版）
+# WuyongLab 128×64 像素时钟 · 动图 + TXT 小说版
 
-这个目录用来放原 PixelClock 工程的 128×64 移植版源码。
+在 WuyongLab_ESP32S3_PixelClock_v1_0（已适配 128×64、已加 IP 显示与复位诊断）基础上，
+新增了 **GIF / 动态 WebP 动图** 表盘，以及 **TXT 小说滚动播放** 表盘。
 
-## 目录应有的文件
+## 怎么用
 
-```
-WuyongLab_ESP32S3_PixelClock_v1_0/
-├── WuyongLab_ESP32S3_PixelClock_v1_0.ino   ← 主草图（v1.1.2，约 100 KB）
-├── web_ui.h                                ← 网页工作室页面（约 56 KB）
-└── gfx/                                    ← 原项目资产头文件（本仓库未包含）
-    ├── assets.h
-    ├── Super_Mario_Bros__24pt7b.h
-    ├── cf0x06_assets.h
-    └── PKMN_RBYGSC4pt7b.h
-```
+1. 把本文件夹里的三个文件（`WuyongLab_ESP32S3_PixelClock_v1_0.ino`、`web_ui.h`、`novel_font.h`）
+   复制进你原来那个工程文件夹，覆盖同名文件。**`gfx/` 文件夹保持不动**（Mario / Pokemon 素材还在里面）。
+2. Arduino IDE：板型 `ESP32S3 Dev Module`、Flash `16MB`、PSRAM `OPI PSRAM`、
+   Partition `16M Flash (3MB APP/9.9MB FATFS)`、Upload 921600、USB CDC On Boot 关闭。
+3. 打开串口 115200 看到 IP 后，手机或电脑浏览器进 `http://设备IP/studio`，
+   点顶部 **动图** 或 **TXT 小说** 标签。
 
-另需 `project_identity.h/.cpp` 和 `integrity_guard.h`（或启用草图内的 `USE_LOCAL_IDENTITY=1` 内联兜底）。
+`novel_font.h` 是中文点阵字库（1.2MB 源码 / 241KB 数据），编译时会多花十几秒，属正常。
 
-## 为什么源码没放进仓库
+## 动图说明
 
-- 缺少 `gfx/` 资产头文件时拉下来也编不过，放进仓库会造成“能下载但用不了”的误解。
-- 两份大体量文件（100 KB + 56 KB）不适合放在仓库根目录。
+- 页面上选 GIF → 浏览器用 `ImageDecoder` 逐帧拆开 → 每帧缩成 128×64、转 RGB565 → 循环预览
+- 显示「原帧数 → 取样帧数 · 建议 fps · 体积」，点「上传到空位」才写入屏
+- 最多 3 条（`/anim0.bin ~ /anim2.bin`），每条最多 40 帧、fps 2~15；超过 40 帧会等间隔抽样
+- 屏上播放不解码：每帧 `seek(8 + n×16384)` 读 16KB 直接上屏，只用一份缓冲，不吃 PSRAM
+- 文件格式：8 字节头（`'A' 'N' 版本1 fps 帧数低 帧数高 0 0`）+ 帧序列，板子校验不过会自动删除
+- 上传先写 `/animtmp.bin`，校验通过才改名，不会把已有动图覆盖成半截
+- 大动图（40 帧约 640KB）要写十几秒 Flash，这期间画面会停住，属正常
+- 「旋转90°」按钮：竖拍的图/动图先在浏览器里转正再裁切
 
-## 怎么补上
+## TXT 小说说明
 
-```bash
-git clone https://github.com/sunailler/ESP32S3-OnlineClock.git
-cd ESP32S3-OnlineClock/WuyongLab_ESP32S3_PixelClock_v1_0
-# 拷入 .ino 、web_ui.h 、gfx/ 、project_identity.* 、integrity_guard.h
-git add . && git commit -m "add legacy pixelclock project" && git push
-```
+- 屏上排版：**8 字一行、4 行一屏**，16×16 中文点阵，每格滚动上移一格，最右 1px 是阅读进度条
+- 编码：网页端自动识别 UTF-8 / GBK（先严格 UTF-8，失败回退 GBK，再回退宽松 UTF-8），统一转成 UTF-8 上传
+- 上限 **2MB**（约 100 万字），超过就分卷；数据存 `/novel.txt`
+- 自动折行：满 8 字换行，标点也算一格；`\r` 忽略、缩进空格和空行跳过
+- 速度 10 档，由快到慢：6000 / 4500 / 3400 / 2600 / 2000 / 1500 / 1100 / 800 / 600 / 450 ms 每行
+- 断点续读：每 60 秒把偏移写进 `/novel.pos`（只在 `/novel.pos` 写 4 字节，减少 Flash 磨损），
+  断电重启接着上次的位置读；「从头开始」会清掉这个偏移
+- 读完自动从头循环
+- 字库里没有的生僻字显示成小方框；GB2312 收录 6763 字，日常小说基本够用
 
-## 这个工程干了什么
+## 表盘
 
-在 64×64 原版基础上适配 128×64 长方屏，详见仓库 `docs/` 下两份文档。
+数字时钟 / 模拟指针 / 彩点动态 / Mario 像素风 / Pokemon 图鉴 / 图片轮播 / 像素画板 / 自定义时钟 / **动图** / **TXT 小说**。
+GPIO14：短按息屏，长按 1.2 秒屏上显示本机 IP 8 秒。
 
-主要改动：
+## 供电
 
-- `PANEL_RES_X` 64 → 128，新增 `UI_OX = 32` 把 64×64 场景整体居中
-- `min_refresh_rate` 120 → 60（像素量翻倍，不降会 DMA 欠载出彩线）
-- 旋转只允许 0 / 2（90°/270° 会把长方形裁半）
-- 亮度下限钳位 24、STA 开 modem sleep、发射功率降到 8.5 dBm
-
-> 实用建议：如果只是要一个稳定走时的时钟，直接用仓库里的 `OnlineClock_128x64/`，那个不依赖 `gfx/`，干净得多。
+这块屏 + ESP32-S3 在 WiFi 发射瞬间电流会跳到 300mA 以上，电脑 USB 口带不动会掉压重启（屏闪、乱跳）。
+换 5V/2A 手机充电器供电即稳定。
