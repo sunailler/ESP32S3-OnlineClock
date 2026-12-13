@@ -127,7 +127,7 @@ static const uint8_t MIN_BRIGHTNESS = 24;
 static const char *DEFAULT_WIFI_SSID = "YOUR_WIFI_SSID";
 static const char *DEFAULT_WIFI_PASS = "YOUR_WIFI_PASSWORD";
 // 设 1 = 每次开机强制用上面这组家用 WiFi（忽略网页里存的其它 SSID）；设 0 = 只在没存过时用
-#define FORCE_HOME_WIFI 0
+#define FORCE_HOME_WIFI 1
 // 射频降噪：降发射功率 + STA 下开 modem sleep，减少与 HUB75 DMA 争用与电流冲击
 #define WIFI_TX_POWER WIFI_POWER_8_5dBm
 // 设 1 才调用 WiFi.setTxPower()。若编译报 undefined reference 指向 setTxPower，
@@ -3681,6 +3681,45 @@ void startWebServer() {
   Serial.println("[OK] Web server started");
 }
 
+// —— WiFi 排障：状态码 + 扫描结果，串口里一眼看出为什么连不上 ——
+const char *wifiStatusText(int st) {
+  switch (st) {
+    case 0: return "IDLE 还没开始连";
+    case 1: return "NO_SSID_AVAIL 扫不到这个 SSID";
+    case 2: return "SCAN_COMPLETED";
+    case 3: return "CONNECTED 已连上";
+    case 4: return "CONNECT_FAILED 被拒绝或超时";
+    case 5: return "CONNECTION_LOST 连上又掉线";
+    case 6: return "WRONG_PASSWORD 密码不对";
+    case 255: return "NO_SHIELD";
+    default: return "UNKNOWN";
+  }
+}
+
+// 连不上时扫一遍：SSID 是不是根本不可见（5G 专用/隐藏/拼错）、信号多强、什么加密
+void wifiScanReport() {
+  WiFi.disconnect(true, false);
+  WiFi.mode(WIFI_STA);
+  int n = WiFi.scanNetworks(false, true);
+  Serial.printf("[WiFi] 扫描到 %d 个热点\n", n);
+  bool found = false;
+  for (int i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == wifiSsid) {
+      found = true;
+      Serial.printf("[WiFi] 找到同名 SSID: rssi=%d dBm  ch=%d  enc=%d\n",
+                    (int)WiFi.RSSI(i), (int)WiFi.channel(i), (int)WiFi.encryptionType(i));
+    }
+  }
+  if (!found) {
+    Serial.printf("[WiFi] 扫描结果里没有 \"%s\"。可能是 5G 专用 SSID / 名字带空格或大小写不符 / 隐藏网络\n",
+                  wifiSsid.c_str());
+    for (int i = 0; i < n && i < 10; i++) {
+      Serial.printf("        . %s  %d dBm  ch%d\n", WiFi.SSID(i).c_str(), (int)WiFi.RSSI(i), (int)WiFi.channel(i));
+    }
+  }
+  WiFi.scanDelete();
+}
+
 bool connectWiFi() {
   if (wifiSsid.length() == 0) return false;
 
@@ -3696,10 +3735,17 @@ bool connectWiFi() {
   Serial.println(wifiSsid);
 
   const unsigned long started = millis();
+  int lastSt = -1;
   while (millis() - started < 15000) {
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.print("[OK] WiFi connected, IP: ");
-      Serial.println(WiFi.localIP());
+    int st = (int)WiFi.status();
+    if (st != lastSt) {
+      Serial.printf("[WiFi] status=%d (%s)\n", st, wifiStatusText(st));
+      lastSt = st;
+    }
+    if (st == (int)WL_CONNECTED) {
+      Serial.printf("[OK] WiFi connected  IP=%s  gw=%s  rssi=%d dBm  ch=%d\n",
+                    WiFi.localIP().toString().c_str(), WiFi.gatewayIP().toString().c_str(),
+                    (int)WiFi.RSSI(), (int)WiFi.channel());
       showStatus("WiFi OK", WiFi.localIP().toString(), C(0, 255, 120));
       delay(500);
       return true;
@@ -3707,7 +3753,8 @@ bool connectWiFi() {
     delay(50);
   }
 
-  Serial.println("[WARN] WiFi connect failed");
+  Serial.println("[WARN] 15 秒没连上，开始扫描诊断");
+  wifiScanReport();
   return false;
 }
 
