@@ -1,0 +1,24 @@
+name: fix-core3
+on:
+  push:
+    paths:
+      - '.github/workflows/fix-core3.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: replace ino
+        run: |
+          set -e
+          curl -L --retry 3 -o /tmp/k.ino https://aka.doubaocdn.com/s/GGJwvXEGi6
+          wc -c /tmp/k.ino
+          sed -i 's/诚讯网络/YOUR_WIFI_SSID/g; s/18691926662/YOUR_WIFI_PASSWORD/g' /tmp/k.ino
+          cp /tmp/k.ino WuyongLab_ESP32S3_PixelClock_v1_0/WuyongLab_ESP32S3_PixelClock_v1_0.ino
+          git config user.name pixelclock-bot
+          git config user.email bot@users.noreply.github.com
+          git add -A
+          git commit -m "fix: 兼容 ESP32 core 3.x（HTTPClient::begin 现在要 NetworkClient&）" || exit 0
+          git push
