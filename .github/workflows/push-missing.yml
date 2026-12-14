@@ -1,0 +1,37 @@
+name: push-missing
+on:
+  push:
+    paths:
+      - '.github/workflows/push-missing.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        shell: bash
+        run: |
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          mkdir -p "$D/gfx" "$D/data" firmware
+          g(){ curl -fL --max-time 180 "$1" -o "$2" && echo "ok $2" || echo "FAIL $2"; }
+          g https://aka.doubaocdn.com/s/e2eg2SliaJ "$D/gfx/assets.h"
+          g https://aka.doubaocdn.com/s/hbLJXC3xr9 "$D/gfx/cf0x06_assets.h"
+          g https://aka.doubaocdn.com/s/HZLGEKvZVt "$D/gfx/PKMN_RBYGSC4pt7b.h"
+          g https://aka.doubaocdn.com/s/VgjFeNN8I5 "$D/gfx/Super_Mario_Bros__24pt7b.h"
+          g https://aka.doubaocdn.com/s/IRXVTs2oRw "$D/project_identity.h"
+          g https://aka.doubaocdn.com/s/3nzeURBOGG "$D/project_identity.cpp"
+          g https://aka.doubaocdn.com/s/tnyUtTrJn3 "$D/integrity_guard.h"
+          g https://aka.doubaocdn.com/s/XQnS8TAuMJ "$D/integrity_guard.cpp"
+          g https://aka.doubaocdn.com/s/5TPB3sD8Np "$D/data/partitions.csv"
+          g https://aka.doubaocdn.com/s/1t0UVCZh3d README.md
+          g https://aka.doubaocdn.com/s/fcywwPQJD9 firmware/PixelClock_1.4.1.bin
+          printf '1.4.1\n' > firmware/version.txt
+          ls -l "$D" "$D/gfx" "$D/data" firmware
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git add -f firmware/PixelClock_1.4.1.bin
+          git commit -m "firmware: 补齐 gfx/ 资产头、project_identity、integrity_guard、data/；发布 1.4.1 OTA 包" || echo nothing
+          git push origin HEAD:main || echo push_failed
