@@ -28,6 +28,18 @@
 #include "studio_gz.h"
 #include "novel_font.h"
 
+// —— 网页打包闸门 ——
+// web_ui.h 里的页面是"源代码"，真正发给浏览器的是 tools/make_studio_gz.py
+// 压出来的 studio_gz.h。以前 studio_gz.h 缺失或只有个空壳时，#ifdef 走空，
+// 固件会静默退回发送 71KB 未压缩老页面：内存被打爆、改了半天网页看不到变化。
+// 现在直接让编译失败，把问题暴露在这一步。
+#ifndef STUDIO_GZ_LEN
+#error "studio_gz.h 无效：没有 STUDIO_GZ_LEN。请用固件包里配套的 studio_gz.h 覆盖 sketch 目录里的同名文件（不要留空文件），或运行 python3 tools/make_studio_gz.py 重新生成。"
+#endif
+#if STUDIO_GZ_LEN < 10000
+#error "studio_gz.h 里的 STUDIO_GZ_LEN 过小，像是截断或空文件。请重新生成后再编译。"
+#endif
+
 // —— 跨核心版本的类型：ESP32 core 3.x 把 HTTPClient::begin 的参数
 //    从 Client& 改成了 NetworkClient&，core 2.x 没有 NetworkClient。
 //    WiFiClient 在 3.x 里就是 NetworkClient，WiFiClientSecure 也继承它，
@@ -50,7 +62,7 @@ typedef Client PixelNetClient;
 #define USE_LOCAL_IDENTITY 1
 
 // 全工程唯一版本号：/api/about、串口横幅、OTA 比较都用它
-#define FW_VERSION "1.3.6"
+#define FW_VERSION "1.3.7"
 
 #if USE_LOCAL_IDENTITY
 namespace ProjectIdentity {
@@ -2914,26 +2926,13 @@ String htmlPage() {
 }
 
 void handleStudio() {
-#ifdef STUDIO_GZ_LEN
-  // 71KB 的页面压到 21KB 再发：WiFi 占用时间砍到 1/3，页面打开瞬间不再顶爆堆
+  // 页面一律走 gzip：71KB 的 HTML 压到 23KB，WiFi 占用时间和接收端堆压力都降到 1/3。
+  // 注意：这里以前写成 #ifdef STUDIO_GZ_LEN，而 studio_gz.h 里那是 const 变量、
+  // 不是宏，预处理永远判不成立，于是一直在发 71KB 未压缩的老页面 —— 网页改了
+  // 半天看不到效果、一开页面就掉线的根源就在这里。现在改成 #define + 无条件发送。
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-store, max-age=0");
   server.send_P(200, "text/html; charset=utf-8", (PGM_P)STUDIO_GZ, STUDIO_GZ_LEN);
-  return;
-#endif
-  static const char marker[] = "{{PROJECT_CREDIT}}";
-  const char *position = strstr(STUDIO_HTML, marker);
-  if (!position) {
-    server.send_P(200, "text/html; charset=utf-8", STUDIO_HTML);
-    return;
-  }
-
-  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
-  server.send(200, "text/html; charset=utf-8", "");
-  server.sendContent_P(STUDIO_HTML, position - STUDIO_HTML);
-  server.sendContent(IntegrityGuard::validatedCredit());
-  server.sendContent_P(position + strlen(marker));
-  server.sendContent("");
 }
 
 void sendRgb565Binary(const uint16_t *pixels) {
@@ -3947,6 +3946,7 @@ void setup() {
   Serial.println(IntegrityGuard::validatedCredit());
   if (!IntegrityGuard::identityValid()) Serial.println("[WARN] Project identity check failed");
 
+  Serial.printf("[WEB] studio gz = %u bytes\n", (unsigned)STUDIO_GZ_LEN);
   Serial.printf("[MEM] heap=%u internal=%u largest=%u psram=%d size=%u free=%u\n",
                 (unsigned)ESP.getFreeHeap(),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),

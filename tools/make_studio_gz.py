@@ -35,7 +35,8 @@ def main() -> None:
         "// 自动生成，勿手改：由 tools/make_studio_gz.py 从 web_ui.h 生成",
         "// 原始 HTML %d 字节，gzip 后 %d 字节" % (len(raw), len(gz)),
         "",
-        "static const unsigned int STUDIO_GZ_LEN = %d;" % len(gz),
+        "// 必须用 #define 而不是 const：handleStudio 与编译期检查走的是预处理#if/#ifdef",
+        "#define STUDIO_GZ_LEN %d" % len(gz),
         "static const unsigned char STUDIO_GZ[] PROGMEM = {",
     ]
     for i in range(0, len(gz), 16):
