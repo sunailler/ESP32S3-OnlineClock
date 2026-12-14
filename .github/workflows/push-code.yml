@@ -1,0 +1,31 @@
+name: push-code
+on:
+  push:
+    paths:
+      - '.github/workflows/push-code.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        shell: bash
+        run: |
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          mkdir -p "$D/gfx" "$D/data"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/e2eg2SliaJ" -o "$D/gfx/assets.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/hbLJXC3xr9" -o "$D/gfx/cf0x06_assets.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/HZLGEKvZVt" -o "$D/gfx/PKMN_RBYGSC4pt7b.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/VgjFeNN8I5" -o "$D/gfx/Super_Mario_Bros__24pt7b.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/IRXVTs2oRw" -o "$D/project_identity.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/3nzeURBOGG" -o "$D/project_identity.cpp"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/tnyUtTrJn3" -o "$D/integrity_guard.h"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/XQnS8TAuMJ" -o "$D/integrity_guard.cpp"
+          curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/5TPB3sD8Np" -o "$D/data/partitions.csv"
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add "$D"
+          git commit -m "firmware: 补齐 gfx/ 资产头、project_identity、integrity_guard、data/"
+          git push
