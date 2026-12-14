@@ -22,6 +22,8 @@
 #include "gfx/Super_Mario_Bros__24pt7b.h"
 #include "gfx/cf0x06_assets.h"
 #include "gfx/PKMN_RBYGSC4pt7b.h"
+#include <esp_heap_caps.h>
+#include <esp32-hal-psram.h>
 #include "web_ui.h"
 #include "studio_gz.h"
 #include "novel_font.h"
@@ -110,7 +112,7 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.2"
+#define FW_VERSION "1.3.3"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;
@@ -1561,8 +1563,11 @@ String otaEsc(const String &s) {
 bool otaHttpGetText(const String &url, String &body, uint16_t timeoutMs) {
   for (int attempt = 1; attempt <= 2; attempt++) {
     body = "";
-    if (ESP.getFreeHeap() < 45000) {
-      otaMsg = "内存不足（剩余 " + String((unsigned)ESP.getFreeHeap() / 1024) + "KB），先断电重启设备";
+    if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 55000 ||
+        heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 36000) {
+      otaMsg = "内存不足（内部 " + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024) +
+               "KB，最大块 " + String((unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024) +
+               "KB），先断电重启设备";
       return false;
     }
     HTTPClient http;
@@ -1679,9 +1684,12 @@ void otaRunNow(const String &url) {
   otaMsg = "下载中";
   bool ok;
   Serial.printf("[OTA] pull heap=%u url=%s\n", (unsigned)ESP.getFreeHeap(), url.c_str());
-  if (ESP.getFreeHeap() < 45000) {
+  if (heap_caps_get_free_size(MALLOC_CAP_INTERNAL) < 55000 ||
+      heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 36000) {
     otaState = 4;
-    otaMsg = "内存不足（剩余 " + String((unsigned)ESP.getFreeHeap() / 1024) + "KB），先断电重启设备";
+    otaMsg = "内存不足（内部 " + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024) +
+             "KB，最大块 " + String((unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024) +
+             "KB），先断电重启设备";
     return;
   }
   if (url.startsWith("https://")) {
@@ -2942,13 +2950,18 @@ void handleApiStatus() {
 void handleApiAbout() {
   const String credit = IntegrityGuard::validatedCredit();
   String json;
-  json.reserve(360);
+  json.reserve(520);
   json = "{\"product\":\"" + String(ProjectIdentity::productId()) + "\",\"version\":\"" + String(ProjectIdentity::version()) + "\",\"build\":\"" + String(ProjectIdentity::buildId()) + "\",\"credit\":\"" + jsonEscape(credit) + "\",\"integrity\":" + String(IntegrityGuard::identityValid() ? "true" : "false") +
          ",\"fw\":\"" FW_VERSION "\",\"rst\":" + String((int)lastResetCode) +
          ",\"rstName\":\"" + String(g_resetText) + "\"" +
          ",\"boots\":" + String(bootCount) +
          ",\"heap\":" + String((unsigned)ESP.getFreeHeap()) +
-         ",\"minheap\":" + String((unsigned)ESP.getMinFreeHeap()) + "}";
+         ",\"minheap\":" + String((unsigned)ESP.getMinFreeHeap()) +
+         ",\"heapInt\":" + String((unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) +
+         ",\"intLargest\":" + String((unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)) +
+         ",\"psram\":" + String(psramFound() ? "true" : "false") +
+         ",\"psramTotal\":" + String((unsigned)ESP.getPsramSize()) +
+         ",\"psramFree\":" + String((unsigned)ESP.getFreePsram()) + "}";
   server.send(200, "application/json; charset=utf-8", json);
 }
 
@@ -3903,6 +3916,13 @@ void setup() {
   Serial.println(IntegrityGuard::validatedCredit());
   if (!IntegrityGuard::identityValid()) Serial.println("[WARN] Project identity check failed");
 
+  Serial.printf("[MEM] heap=%u internal=%u largest=%u psram=%d size=%u free=%u\n",
+                (unsigned)ESP.getFreeHeap(),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                (int)psramFound(),
+                (unsigned)ESP.getPsramSize(),
+                (unsigned)ESP.getFreePsram());
   bootCount++;
   {
     esp_reset_reason_t rr = esp_reset_reason();
