@@ -62,7 +62,7 @@ typedef Client PixelNetClient;
 #define USE_LOCAL_IDENTITY 1
 
 // 全工程唯一版本号：/api/about、串口横幅、OTA 比较都用它
-#define FW_VERSION "1.3.8"
+#define FW_VERSION "1.3.9"
 
 #if USE_LOCAL_IDENTITY
 namespace ProjectIdentity {
@@ -2081,15 +2081,18 @@ void drawDigitalFace(const struct tm &t) {
   display->setCursor((PANEL_RES_X - 60) / 2, 22);   // HH:MM = 5 字符 × 12px
   display->print(hhmm);
 
+  // 秒和星期原来都算 (128-width)/2 居中、又都在 y=49，
+  // 两块 12px 和 18px 宽的文本直接叠在一起。改成秒靠左、星期靠右，
+  // 各留 6px 边距，中间空出一大段，怎么都不会压字。
   char sec[6];
   snprintf(sec, sizeof(sec), "%02d", t.tm_sec);
   display->setTextSize(1);
   display->setTextColor(C(255, 210, 80));
-  display->setCursor((PANEL_RES_X - 12) / 2, 49);
+  display->setCursor(6, 48);
   display->print(sec);
 
   const char *week[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
-  display->setCursor((PANEL_RES_X - 18) / 2, 49);
+  display->setCursor(PANEL_RES_X - 18 - 6, 48);
   display->setTextColor(C(0, 220, 120));
   display->print(week[t.tm_wday]);
 }
