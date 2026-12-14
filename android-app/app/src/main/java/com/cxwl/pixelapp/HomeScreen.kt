@@ -112,6 +112,41 @@ fun MainActivity.buildHome(): View {
     col.addView(faceCard, matchWrap())
     col.addView(vgap(12))
 
+    // 自定义表盘槽位：设备里能存 4 套自定义时钟，对应网页端的“表盘1~4”。
+    // 以前 App 只有“7 自定义时钟”一个按钮，选不了槽位，手机上一直用的是上次在电脑网页里选的那套。
+    val slotCard = card()
+    slotCard.addView(body("自定义表盘").apply { setTypeface(Typeface.DEFAULT_BOLD) })
+    slotCard.addView(body("设备存了 4 套自定义时钟，点一下切到这套并直接上屏（= 网页端 表盘1~4）").apply {
+        setTextColor(C.SUB); setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+    })
+    var slotRow: LinearLayout? = null
+    for (i in 0 until 4) {
+        if (i % 2 == 0) {
+            slotRow = row().apply { setPadding(0, dp(8), 0, 0) }
+            slotCard.addView(slotRow)
+        }
+        val current = s != null && s.face == 7 && s.customSlot == i
+        val b = button("表盘${i + 1}", current) {
+            val client = api
+            if (client == null) {
+                toast("先连接设备")
+                return@button
+            }
+            bg({ applyCustomSlot(client, i) }) { text, err ->
+                if (err != null) toast("切换失败：${err.message}") else {
+                    toast(text?.trim() ?: "已切到表盘${i + 1}")
+                    loadStatus(true)
+                }
+            }
+        }
+        slotRow?.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            setMargins(0, 0, dp(4), 0)
+        })
+        if (i % 2 == 1) slotRow?.addView(hgap(4))
+    }
+    col.addView(slotCard, matchWrap())
+    col.addView(vgap(12))
+
     // 亮度
     val brightCard = card()
     brightCard.addView(body("亮度").apply { setTypeface(Typeface.DEFAULT_BOLD) })
@@ -182,3 +217,26 @@ fun MainActivity.buildHome(): View {
 
 fun matchWrap(): LinearLayout.LayoutParams =
     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+/**
+ * 切到第 slot 套自定义表盘并上屏。
+ *
+ * 设备没有“只改槽位”的接口：POST /api/custom/config 会把 30 多个字段重新写一遍，
+ * 缺哪个就用 constrain(x.toInt()) 的默认值，直接只发 slot 会把整套配置清成 0。
+ * 所以这里先 GET 把当前配置读回来，原样回填，再补 slot/save=0/show=1 提交。
+ */
+private fun applyCustomSlot(client: Api, slot: Int): String {
+    val cfg = org.json.JSONObject(client.get("/api/custom/config?slot=" + slot + "&t=" + System.currentTimeMillis()))
+    val skip = setOf("slot", "background", "frameCount", "error")
+    val form = HashMap<String, String>()
+    val keys = cfg.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        if (k in skip) continue
+        form[k] = cfg.optString(k, "0")
+    }
+    form["slot"] = slot.toString()
+    form["save"] = "0"
+    form["show"] = "1"
+    return client.postForm("/api/custom/config", form)
+}

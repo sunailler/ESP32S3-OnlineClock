@@ -162,7 +162,8 @@ data class DeviceStatus(
     val sleeping: Boolean,
     val slots: BooleanArray,
     val anims: List<AnimInfo>,
-    val novel: NovelInfo
+    val novel: NovelInfo,
+    val customSlot: Int = 0
 ) {
     companion object {
         val FACE_NAMES = arrayOf(

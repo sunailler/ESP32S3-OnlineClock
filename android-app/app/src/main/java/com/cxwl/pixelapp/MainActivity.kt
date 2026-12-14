@@ -238,7 +238,8 @@ class MainActivity : Activity() {
         )
         return DeviceStatus(
             o.optInt("face"), o.optInt("speed"), o.optBoolean("storage"),
-            o.optBoolean("sleep"), slots, anims, novel
+            o.optBoolean("sleep"), slots, anims, novel,
+            o.optInt("customSlot", 0)
         )
     }
 
