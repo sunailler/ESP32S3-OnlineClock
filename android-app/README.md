@@ -1,4 +1,4 @@
-# 像素时钟控制台（Android，v1.1.0）
+# 像素时钟控制台（Android，v1.2.0）
 
 配套本仓库 `WuyongLab_ESP32S3_PixelClock_v1_0/` 固件的手机遥控 App：
 
@@ -7,6 +7,15 @@
 - 图片 8 槽上传 / 删除、GIF 动图 3 槽上传 / 播放 / 删除
 - TXT 小说上传与播放控制
 - OTA：检查更新、上传 `.bin`、重启、清 WiFi
+
+## 下载 / 安装
+
+- 仓库内归档：`android-app/apk/PixelClockRemote-v1.2.0.apk`（865 KB，debug 签名，覆盖安装即可，不用卸载旧版）
+- 要求 Android 8.0（API 26）及以上
+- 包名 `com.cxwl.pixelapp`，与早期的 `com.cxwl.pixelclock` 可共存
+
+装好后在「设备」页填设备 IP（`http://192.168.124.x`，屏上会显示），点连接。
+
 
 ## 和 Naodong-Clock 是什么关系
 
@@ -55,6 +64,20 @@
 | 重启 / 清 WiFi | `POST /reboot`、`GET /resetwifi` | — |
 
 图片和动图都是 **RGB565 大端**（高字节在前），尺寸固定 128×64，单帧 16384 字节。手机端负责缩放、裁切、拆帧，屏上不解码。
+
+## v1.2.0 改了什么
+
+主要解决「电脑网页能传 TXT，手机 App 一直提示上传失败」：
+
+- 读文件先查 `OpenableColumns.SIZE`，再走 `openFileDescriptor + FileChannel`；微信/QQ/网盘转存的 `content://` 虚拟文件不再读到 0 字节
+- 0 字节、小于 16 字节、超过 2MB 在 App 侧直接拦下，不发废包
+- 失败时弹窗给出 `HTTP 状态码 + 固件原文`，不再只有一句「上传失败」
+- 上传成功后自动 `GET /api/status` 复核 `novel.size`，实际写入不足 80% 就报「没写进 LittleFS」，并提示先 `/api/fs/format`
+- `/api/novel/upload` 返回 404 时自动回退 `/api/novel`
+- 上传超时 60s → 90s
+
+详见 `CHANGELOG.md`。
+
 
 ## 编译
 
