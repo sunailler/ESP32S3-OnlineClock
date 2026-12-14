@@ -1020,10 +1020,18 @@ bool loadCustomSpriteFrame(uint8_t slot, uint8_t frame) {
 
 void setupStorage() {
   storageReady = LittleFS.begin(false);
-  if (!storageReady && !prefs.getBool("fsInit", false)) {
-    Serial.println("[INFO] LittleFS first-use initialization");
+  if (storageReady) {
+    Serial.printf("[FS] mount ok, total=%uKB used=%uKB\n",
+                  (unsigned)(LittleFS.totalBytes() / 1024), (unsigned)(LittleFS.usedBytes() / 1024));
+  } else {
+    // 换过 16MB 分区表后，NVS 里还留着 fsInit=true，旧的“只在首次使用才格式化”永远不触发，
+    // 屏上就一直 NO FS。这里改成挂载失败就强制格式化一次。
+    Serial.println("[FS] mount failed, formatting ...");
     LittleFS.end();
     storageReady = LittleFS.begin(true);
+    if (storageReady) {
+      Serial.printf("[FS] format ok, total=%uKB\n", (unsigned)(LittleFS.totalBytes() / 1024));
+    }
   }
   if (!storageReady) {
     Serial.println("[ERROR] LittleFS mount failed; saved media functions disabled");
@@ -3117,6 +3125,20 @@ void handleApiDelete() {
   server.send(removed ? 200 : 404, "text/plain; charset=utf-8", removed ? "图片已删除" : "该位置没有图片");
 }
 
+void handleFsFormat() {
+  LittleFS.end();
+  storageReady = LittleFS.begin(true);
+  if (!storageReady) {
+    server.send(500, "text/plain; charset=utf-8", "格式化失败，先确认分区表里有 spiffs 分区");
+    return;
+  }
+  prefs.putBool("fsInit", true);
+  scanSlides();
+  scanAnims();
+  novelInit();
+  server.send(200, "text/plain; charset=utf-8", "LittleFS 已格式化，素材需要重新上传");
+}
+
 void handleApiCarousel() {
   uint32_t speed = (uint32_t)server.arg("speed").toInt();
   carouselIntervalMs = constrain(speed, (uint32_t)200, (uint32_t)60000);
@@ -3655,6 +3677,7 @@ void startWebServer() {
   server.on("/api/ota/base", HTTP_POST, handleApiOtaBase);
   server.on("/api/ota/upload", HTTP_POST, handleOtaUploadDone, handleOtaUploadData);
   server.on("/api/delete", HTTP_POST, handleApiDelete);
+  server.on("/api/fs/format", HTTP_POST, handleFsFormat);
   server.on("/api/carousel", HTTP_POST, handleApiCarousel);
   server.on("/api/show", HTTP_POST, handleApiShow);
   server.on("/api/pixels", HTTP_POST, handleApiPixels);
