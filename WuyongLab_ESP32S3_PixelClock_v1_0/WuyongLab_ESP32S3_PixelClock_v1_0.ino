@@ -62,7 +62,7 @@ typedef Client PixelNetClient;
 #define USE_LOCAL_IDENTITY 1
 
 // 全工程唯一版本号：/api/about、串口横幅、OTA 比较都用它
-#define FW_VERSION "1.3.9"
+#define FW_VERSION "1.4.1"
 
 #if USE_LOCAL_IDENTITY
 namespace ProjectIdentity {

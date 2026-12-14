@@ -8,14 +8,14 @@
 
 | # | 表盘 | 说明 |
 |---|---|---|
-| 0 | 数字钟 | 七段字 + 日期/星期/秒 + 进度条 |
+| 0 | 数字钟 | 七段字 + 日期 / 星期 / 秒（秒在左下、星期在右下，分行不叠字）+ 进度条 |
 | 1 | 指针钟 | 表盘刻度 + 时分秒针 |
 | 2 | 彩点 | 星空/抽象背景 |
 | 3 | Mario | 逐帧动画资产 |
 | 4 | Pokemon | 逐帧动画资产 |
 | 5 | 图片轮播 | 网页传 8 张静态图，按设定间隔轮播 |
 | 6 | 像素画板 | 网页上画，提交到屏 |
-| 7 | 自定义时钟 | 自定义背景 + 精灵 + 效果参数 |
+| 7 | 自定义时钟 | **只有一套**：背景 + 点阵时间 + 日期/星期 + 精灵 + 特效，网页和 App 都能改 |
 | 8 | 动图 | 3 个槽，每条最多 40 帧 |
 | 9 | TXT 小说 | 8 字一行、4 行一屏，逐行上滚，断点续读 |
 
@@ -25,12 +25,26 @@
 |---|---|
 | `WuyongLab_ESP32S3_PixelClock_v1_0/` | **主线固件**：原 WuyongLab/Clockwise 工程 128×64 移植版，10 个表盘 + 动图 + 小说 + OTA |
 | `firmware/` | OTA 发版目录：`version.txt` 写版本号，`PixelClock_<版本>.bin` 放固件 |
-| `android-app/` | 安卓遥控 App v1.1.0（Kotlin，零第三方依赖）：设备状态 / 128×64 画板 / 图片与动图 / 小说 / OTA |
+| `android-app/` | 安卓遥控 App **v1.3.0**（Kotlin，零第三方依赖）：设备 / 画板 / 媒体 / 小说 / **时钟** / 设置 |
 | `tools/partition-scheme/` | 16MB 自定义分区表 + Windows 一键脚本（解决 "Sketch too big"） |
 | `OnlineClock_128x64/` | 早期自研工程：纯 STA 联网 + 4 表盘 |
 | `PanelTest128x64/` | 最小依赖点屏测试，用来验证屏能不能稳定亮 |
 | `PanelTest128x64_WiFi/` | 带 WiFi 的双缓冲对照测试，排查"联网后是否闪" |
 | `docs/` | 128×64 适配改动清单、抗闪说明 |
+
+## 版本
+
+| 位置 | 版本 | 说明 |
+|---|---|---|
+| `WuyongLab_ESP32S3_PixelClock_v1_0/` 源码 | **1.4.1** | 自定义时钟只留一套；数字钟秒/星期分行；宝可梦整屏清底；画板 128×64 原生位图 |
+| `firmware/` OTA 目录 | **1.3.9** | `PixelClock_1.3.9.bin` + `version.txt`。1.4.1 的 bin 还没导出发布 |
+| `android-app/` | **v1.3.0** | 新增「时钟」编辑页；`7 自定义时钟` 唯一入口 |
+
+OTA 判断是**字符串比较**（`otaLatest == FW_VERSION`），所以设备版本和 `version.txt` 一样时点检查更新只会回"已是最新版本"。想测试完整下载流程，把 `version.txt` 改成比设备高的版本、并把同名 bin 放进来；或者直接强制拉包：
+
+```bash
+curl -X POST "http://<设备IP>/api/ota/pull" -d "url=https://raw.githubusercontent.com/<user>/<repo>/main/firmware/PixelClock_1.3.9.bin"
+```
 
 ## 硬件
 
@@ -102,7 +116,11 @@ ESP32-S3 只支持 2.4G。连不上时固件会自己开热点兜底：SSID `led
 
 ## 网页与 OTA
 
-设备上跑一个 `WebServer`，浏览器打开屏上的 IP 就能用：传静态图（8 槽）、传 GIF（3 槽，手机端拆帧成 RGB565）、传 TXT（UTF-8/GBK 自动识别，上限 2MB）、切表盘、调亮度与轮播速度、改 WiFi。
+设备上跑一个 `WebServer`，浏览器打开屏上的 IP 就能用：传静态图（8 槽）、传 GIF（3 槽，浏览器端拆帧成 RGB565）、传 TXT（UTF-8/GBK 自动识别，上限 2MB）、画板、自定义时钟、动图、切表盘、调亮度与轮播速度、改 WiFi。
+
+页面在固件里是 **gzip 压缩**后下发的（78KB → 24KB），由 `tools/make_studio_gz.py` 从 `web_ui.h` 生成 `studio_gz.h`；改了 `web_ui.h` 必须重跑这个脚本，否则编译期 `#error` 直接拦下。
+
+GIF 拆帧优先用 `ImageDecoder`（WebCodecs），但它是**安全上下文** API，`http://192.168.x.x` 下 Chrome 不暴露，所以页面内置了一套纯 JS 的 GIF 解码器兜底（LZW + 透明索引 + disposal + 交错），换浏览器、走 http 都能拆帧。
 
 OTA 有三个入口：
 
@@ -114,7 +132,16 @@ OTA 有三个入口：
 
 ## 手机 App
 
-`android-app/` 是配套的安卓遥控台，v1.1.0 重写成 Kotlin + 平台 View、零第三方依赖：设备状态与表盘切换、128×64 画板（可边画边推）、图片 8 槽与 GIF 动图 3 槽、TXT 小说与播放控制、OTA 与重启。
+`android-app/` 是配套的安卓遥控台，Kotlin + 平台 View、零第三方依赖，当前 **v1.3.0**，底部六个标签：
+
+- **设备**：状态、10 个表盘切换、亮度、轮播间隔
+- **画板**：128×64 像素画板，边画边推（只发改动过的像素），橡皮、撤销、导出
+- **媒体**：图片 8 槽、GIF 动图 3 槽
+- **小说**：上传 TXT、进度与速度、暂停
+- **时钟**：自定义时钟编辑——格式/字号/字体/X/Y/颜色/冒号闪烁、日期、星期、背景（选图 / 用当前画板 / 清空）、应用到屏幕或保存
+- **设置**：IP、OTA、重启
+
+`时钟` 页是"读回整套配置 → 改几项 → 整包回写"，因为固件的 `POST /api/custom/config` 会把 30 多个字段全量重写，只发部分字段会把没改的参数清成 0。
 
 交互结构参考 `WuyongLab/Naodong-Clock`，但协议按本项目固件重写：那个仓库只有 64×64 固件与 Platform API 1.12，且 README 里提到的 `01_APP/` 并未提交，没有可直接复用的 App 源码。对照表见 `android-app/README.md`。
 
@@ -124,10 +151,15 @@ OTA 有三个入口：
 2. **core 3.x 把 `HTTPClient::begin` 的参数从 `Client&` 改成了 `NetworkClient&`**。用 `PixelNetClient` 别名按版本切换，别用函数模板——模板生成的自动原型不带 `template` 那行，反而编不过。
 3. **别把 `min_refresh_rate` 填 0**（黑屏）、**别关双缓冲**（必闪）、**亮度别低于 24**（1/32 扫占空比太低，肉眼看就是抖）。
 4. **`esp_core_dump_flash: No core dump partition found!`** 是自定义分区表没留 coredump 区的正常提示，不影响使用。
+5. **`.gitignore` 里有 `*.bin`**，发 OTA 包时 `git add -A` 会静默跳过，`firmware/` 里只剩 `version.txt` 变了 → 设备检查更新正常、下载 404。必须 `git add -f firmware/PixelClock_<版本>.bin`。
+6. **Arduino IDE「导出已编译的二进制文件」会复用旧产物**。改完代码没点编译就导出，拿到的是上一次的 bin（文件名、路径都一样，只有内容不同）。导出后一定核对：文件里能搜到当前版本号、`LastWriteTime` 是刚刚。
+7. **`#ifdef` 判 `const` 变量永远为假**。原来用 `#ifdef STUDIO_GZ_LEN` 判断压缩页面是否存在，而 `studio_gz.h` 里是 `const unsigned int` 不是宏，导致固件静默回落到 71KB 明文页面（内存被打爆、改网页看不到效果）。现在生成器输出 `#define`，并加了 `#error` 闸门。
 
 ## 已知问题
 
 - 安卓 App 没有 mDNS 自动发现，只能手填 IP；路由器重启换了地址要重填。
+- `firmware/` 目前是 **1.3.9**，源码已经是 1.4.1。要用 1.4.1 的 OTA，得先在本地编一次并导出 bin 再发布。
+- 自定义时钟只有一套（槽位 1），设备里早期存的另外三套配置不再暴露，但文件仍在 LittleFS 里。
 - 动图只吃 GIF，动态 WebP 会在拆帧阶段报错。
 - 小说单本 2MB 上限，超出请分卷。
 

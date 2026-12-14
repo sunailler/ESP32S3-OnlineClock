@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         const val REQ_GIF = 1002
         const val REQ_TXT = 1003
         const val REQ_BIN = 1004
-        val TABS = arrayOf("设备", "画板", "媒体", "小说", "设置")
+        val TABS = arrayOf("设备", "画板", "媒体", "小说", "时钟", "设置")
         var lastCrash: String? = null
     }
 
@@ -133,7 +133,7 @@ class MainActivity : Activity() {
                 text = name
                 gravity = Gravity.CENTER
                 setPadding(0, dp(9), 0, dp(9))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setOnClickListener { select(index) }
             }
             bottomBar.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -141,6 +141,9 @@ class MainActivity : Activity() {
         root.addView(bottomBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return root
     }
+
+    /** 重画当前页（配置改完要刷新按钮状态时用）。 */
+    fun refreshTab() = select(tab)
 
     fun select(index: Int) {
         tab = index
@@ -155,6 +158,7 @@ class MainActivity : Activity() {
             1 -> buildDraw()
             2 -> buildMedia()
             3 -> buildNovel()
+            4 -> buildClock()
             else -> buildSettings()
         }
         content.removeAllViews()
