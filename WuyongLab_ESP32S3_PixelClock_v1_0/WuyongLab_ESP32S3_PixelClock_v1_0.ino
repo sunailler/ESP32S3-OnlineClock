@@ -112,7 +112,7 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.4"
+#define FW_VERSION "1.3.5"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;

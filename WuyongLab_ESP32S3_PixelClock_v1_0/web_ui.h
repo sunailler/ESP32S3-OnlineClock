@@ -284,7 +284,7 @@ function drawClockPreview(){requestAnimationFrame(drawClockPreview);if(!ccCfg)re
 const AN_MAX=40,AN_MIN=2,AN_MAXFPS=15,AN_BYTES=16384;
 let animFrames=null,animRot=0,animPreviewOn=false;
 function animFrameCanvas(vf,fit){
-  const sw=vf.displayWidth,sh=vf.displayHeight,t=document.createElement('canvas');
+  const sw=vf.displayWidth||vf.width,sh=vf.displayHeight||vf.height,t=document.createElement('canvas');
   if(animRot%180===0){t.width=sw;t.height=sh}else{t.width=sh;t.height=sw}
   const tx=t.getContext('2d');tx.save();
   if(animRot===90){tx.translate(t.width,0);tx.rotate(Math.PI/2)}
@@ -300,31 +300,227 @@ function animFrameCanvas(vf,fit){
 function canvasTo565Bytes(c){const d=c.getContext('2d').getImageData(0,0,W,H).data,out=new Uint8Array(W*H*2);
   for(let i=0;i<W*H;i++){const v=((d[i*4]&248)<<8)|((d[i*4+1]&252)<<3)|(d[i*4+2]>>3);out[i*2]=v>>8;out[i*2+1]=v&255}
   return out}
+// 纯 JS GIF 解码器：给不支持 ImageDecoder 的浏览器兜底（http 局域网地址属非安全上下文，Chrome 不暴露 WebCodecs）。
+// 返回 {width,height,frames:[{canvas,delay}]}，canvas 为已合成好的整帧。
+function decodeGifFallback(buf, makeCanvas) {
+  const d = new Uint8Array(buf);
+  let p = 0;
+  const u8 = () => d[p++];
+  const u16 = () => d[p++] | (d[p++] << 8);
+
+  if (String.fromCharCode(d[0], d[1], d[2]) !== 'GIF') throw new Error('不是 GIF 文件');
+  p = 6;
+  const W = u16(), H = u16();
+  const packed = u8();
+  u8(); u8();
+  let gct = null;
+  if (packed & 0x80) {
+    const n = 1 << ((packed & 0x07) + 1);
+    gct = d.subarray(p, p + n * 3);
+    p += n * 3;
+  }
+
+  const screen = new Uint8ClampedArray(W * H * 4);
+  const frames = [];
+  let gce = { delay: 0, transparent: -1, disposal: 0 };
+
+  while (p < d.length) {
+    const block = u8();
+    if (block === 0x3b) break;
+    if (block === 0x21) {
+      const label = u8();
+      if (label === 0xf9) {
+        const size = u8();
+        const flags = d[p];
+        const delay = d[p + 1] | (d[p + 2] << 8);
+        gce = {
+          delay: delay * 10,
+          transparent: flags & 1 ? d[p + 3] : -1,
+          disposal: (flags >> 2) & 7,
+        };
+        p += size;
+        p++;
+      } else {
+        while (d[p] !== 0) p += d[p] + 1;
+        p++;
+      }
+      continue;
+    }
+    if (block !== 0x2c) throw new Error('GIF 数据块异常');
+
+    const left = u16(), top = u16(), fw = u16(), fh = u16();
+    const fpacked = u8();
+    const interlaced = !!(fpacked & 0x40);
+    let lct = gct;
+    if (fpacked & 0x80) {
+      const n = 1 << ((fpacked & 0x07) + 1);
+      lct = d.subarray(p, p + n * 3);
+      p += n * 3;
+    }
+    if (!lct) throw new Error('GIF 缺少调色板');
+
+    const minCode = u8();
+    const chunks = [];
+    let total = 0;
+    while (d[p] !== 0) {
+      const n = d[p++];
+      chunks.push(d.subarray(p, p + n));
+      total += n;
+      p += n;
+    }
+    p++;
+    const data = new Uint8Array(total);
+    let off = 0;
+    for (const c of chunks) { data.set(c, off); off += c.length; }
+
+    const indices = gifLzw(minCode, data, fw * fh);
+    if (interlaced) gifDeinterlace(indices, fw, fh);
+
+    for (let y = 0; y < fh; y++) {
+      const sy = top + y;
+      if (sy < 0 || sy >= H) continue;
+      for (let x = 0; x < fw; x++) {
+        const sx = left + x;
+        if (sx < 0 || sx >= W) continue;
+        const idx = indices[y * fw + x];
+        if (idx === gce.transparent) continue;
+        const o = (sy * W + sx) * 4;
+        screen[o] = lct[idx * 3];
+        screen[o + 1] = lct[idx * 3 + 1];
+        screen[o + 2] = lct[idx * 3 + 2];
+        screen[o + 3] = 255;
+      }
+    }
+
+    const snap = makeCanvas(W, H);
+    const sctx = snap.getContext('2d');
+    const img = sctx.createImageData(W, H);
+    img.data.set(screen);
+    sctx.putImageData(img, 0, 0);
+    frames.push({ canvas: snap, delay: gce.delay > 0 ? gce.delay : 100 });
+
+    if (gce.disposal === 2) {
+      for (let y = top; y < top + fh; y++) {
+        if (y < 0 || y >= H) continue;
+        for (let x = left; x < left + fw; x++) {
+          if (x < 0 || x >= W) continue;
+          const o = (y * W + x) * 4;
+          screen[o] = screen[o + 1] = screen[o + 2] = screen[o + 3] = 0;
+        }
+      }
+    }
+    gce = { delay: 0, transparent: -1, disposal: 0 };
+  }
+  return { width: W, height: H, frames };
+}
+
+function gifDeinterlace(indices, fw, fh) {
+  const out = new Uint8Array(indices.length);
+  const offsets = [0, 4, 2, 1];
+  const steps = [8, 8, 4, 2];
+  let src = 0;
+  for (let pass = 0; pass < 4; pass++) {
+    for (let y = offsets[pass]; y < fh; y += steps[pass]) {
+      out.set(indices.subarray(src, src + fw), y * fw);
+      src += fw;
+    }
+  }
+  indices.set(out);
+}
+
+function gifLzw(minCode, data, pixelCount) {
+  const clear = 1 << minCode;
+  const eoi = clear + 1;
+  let codeSize = minCode + 1;
+  let next = clear + 2;
+  let dict = [];
+  const reset = () => {
+    dict = new Array(4096);
+    for (let i = 0; i < clear; i++) dict[i] = [i];
+    next = clear + 2;
+    codeSize = minCode + 1;
+  };
+  reset();
+
+  const out = new Uint8Array(pixelCount);
+  let outPos = 0;
+  let bitPos = 0;
+  let prev = null;
+
+  const readCode = () => {
+    let code = 0;
+    for (let i = 0; i < codeSize; i++) {
+      const byte = data[bitPos >> 3];
+      if (byte === undefined) return eoi;
+      code |= ((byte >> (bitPos & 7)) & 1) << i;
+      bitPos++;
+    }
+    return code;
+  };
+
+  while (outPos < pixelCount) {
+    const code = readCode();
+    if (code === eoi) break;
+    if (code === clear) { reset(); prev = null; continue; }
+    let entry;
+    if (code < next && dict[code]) entry = dict[code];
+    else if (prev) entry = prev.concat(prev[0]);
+    else break;
+    for (let i = 0; i < entry.length && outPos < pixelCount; i++) out[outPos++] = entry[i];
+    if (prev && next < 4096) {
+      dict[next++] = prev.concat(entry[0]);
+      if (next === (1 << codeSize) && codeSize < 12) codeSize++;
+    }
+    prev = entry;
+  }
+  return out;
+}
+
 function parseAnim(){
   const f=$('animFile').files[0];
   if(!f)return say('请先选择 GIF 文件',true);
-  if(typeof ImageDecoder==='undefined'){say('这个浏览器不支持拆帧，请用 Chrome / Edge / 安卓浏览器打开',true);return Promise.resolve()}
   say('正在解析 '+f.name+' …');
   return (async()=>{
     try{
-      const dec=new ImageDecoder({data:await f.arrayBuffer(),type:f.type||'image/gif'});
-      try{await dec.completed}catch(e){}
-      const track=dec.tracks.selectedTrack;
-      const total=track&&track.frameCount?track.frameCount:0;
-      if(!total||!isFinite(total))throw new Error('读不到帧数，可能不是动图');
-      const step=Math.max(1,Math.ceil(total/AN_MAX)),frames=[];
-      let durSum=0,durN=0;
-      for(let i=0;i<total&&frames.length<AN_MAX;i+=step){
-        const r=await dec.decode({frameIndex:i});
-        const vf=r.image;
-        frames.push(canvasTo565Bytes(animFrameCanvas(vf,$('animFit').value)));
-        if(vf.duration){durSum+=vf.duration;durN++}
-        vf.close();
+      let total=0,frames=[],avgMs=100;
+      const buf=await f.arrayBuffer();
+      const fit=$('animFit').value;
+      if(typeof ImageDecoder!=='undefined'){
+        // WebCodecs 可用：GIF / 动态 WebP 都能拆
+        const dec=new ImageDecoder({data:buf,type:f.type||'image/gif'});
+        try{await dec.completed}catch(e){}
+        const track=dec.tracks.selectedTrack;
+        total=track&&track.frameCount?track.frameCount:0;
+        if(!total||!isFinite(total))throw new Error('读不到帧数，可能不是动图');
+        const step=Math.max(1,Math.ceil(total/AN_MAX));
+        let durSum=0,durN=0;
+        for(let i=0;i<total&&frames.length<AN_MAX;i+=step){
+          const r=await dec.decode({frameIndex:i});
+          const vf=r.image;
+          frames.push(canvasTo565Bytes(animFrameCanvas(vf,fit)));
+          if(vf.duration){durSum+=vf.duration;durN++}
+          vf.close();
+        }
+        try{dec.close()}catch(e){}
+        if(durN)avgMs=(durSum/durN)/1000;
+      }else if(/gif/i.test(f.type||'')||/\.gif$/i.test(f.name||'')){
+        // 非安全上下文（http://192.168.x.x）Chrome 不暴露 WebCodecs：用内置纯 JS 解码器
+        const g=decodeGifFallback(buf,(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c});
+        total=g.frames.length;
+        if(!total)throw new Error('读不到帧');
+        const step=Math.max(1,Math.ceil(total/AN_MAX));
+        let dsum=0,dn=0;
+        for(let i=0;i<total&&frames.length<AN_MAX;i+=step){
+          frames.push(canvasTo565Bytes(animFrameCanvas(g.frames[i].canvas,fit)));
+          dsum+=g.frames[i].delay||100;dn++;
+        }
+        if(dn)avgMs=dsum/dn;
+      }else{
+        throw new Error('当前地址是 http 局域网地址，浏览器不开放 WebCodecs，只能拆 GIF。动态 WebP 请用 https 地址打开');
       }
-      try{dec.close()}catch(e){}
       if(!frames.length)throw new Error('没有取到帧');
       animFrames=frames;
-      const suggest=durN?clamp(Math.round(1e6/(durSum/durN)),AN_MIN,AN_MAXFPS):10;
+      const suggest=clamp(Math.round(1000/avgMs),AN_MIN,AN_MAXFPS);
       $('animFps').value=suggest;
       $('animInfo').textContent=`${total} 帧 → 取 ${frames.length} 帧 · 建议 ${suggest}fps · ${Math.round((8+frames.length*AN_BYTES)/1024)}KB`;
       $('animUpload').disabled=false;
