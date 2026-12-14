@@ -156,7 +156,7 @@ fun MainActivity.buildSettings(): android.view.View {
     )
     col.addView(crashCard, matchWrap())
     col.addView(vgap(12))
-    col.addView(body("像素时钟控制台 1.1.0 · 适配 WuyongLab 128×64 固件（API 无版本号）\n参考 WuyongLab/Naodong-Clock 的 APP 交互结构，接口按本项目固件重写。").apply {
+    col.addView(body("像素时钟控制台 1.2.0 · 适配 WuyongLab 128×64 固件（API 无版本号）\n参考 WuyongLab/Naodong-Clock 的 APP 交互结构，接口按本项目固件重写。").apply {
         setTextColor(C.SUB)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
     })

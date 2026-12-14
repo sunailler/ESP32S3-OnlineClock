@@ -38,16 +38,39 @@ fun MainActivity.buildNovel(): android.view.View {
                 }
                 bg({
                     val bytes = readUri(uri)
-                    if (bytes.size > 2 * 1024 * 1024) throw ApiException("超过 2MB，请分卷")
+                    if (bytes.size > 2 * 1024 * 1024) throw ApiException("文件 ${bytes.size / 1024} KB 超过 2MB 上限，请分卷")
+                    if (bytes.size < 16) throw ApiException("文件只有 ${bytes.size} 字节，不像是正常的 TXT")
                     main.post { headerSub.text = "上传小说 ${bytes.size / 1024} KB…" }
-                    client.postMultipart("/api/novel/upload", "novel.txt", bytes, "file", 60000) { pct ->
-                        main.post { headerSub.text = "上传小说 $pct%" }
+                    val reply = try {
+                        client.postMultipart("/api/novel/upload", "novel.txt", bytes, "file", 90000) { pct ->
+                            main.post { headerSub.text = "上传小说 $pct%" }
+                        }
+                    } catch (e: ApiException) {
+                        // 个别固件版本把路由挂在 /api/novel 上，404 时自动重试一次
+                        if (e.message?.contains("HTTP 404") == true) {
+                            client.postMultipart("/api/novel", "novel.txt", bytes, "file", 90000, null)
+                        } else throw e
                     }
+                    Thread.sleep(250)
+                    val jo = org.json.JSONObject(client.get("/api/status"))
+                    val nvj = jo.optJSONObject("novel")
+                    val devSize = nvj?.optInt("size") ?: 0
+                    val ok = nvj?.optBoolean("ok") == true
+                    if (!ok || devSize * 10 < bytes.size * 8) {
+                        throw ApiException(
+                            "设备回了「${reply.trim().ifEmpty { "ok" }}」，但设备里只读到 $devSize 字节（应为 ${bytes.size}），文件没写进 LittleFS。\n" +
+                                "先执行一次 /api/fs/format 再传。"
+                        )
+                    }
+                    "已上传 ${bytes.size / 1024} KB，设备读到 ${devSize / 1024} KB"
                 }) { text, err ->
                     if (err != null) {
-                        toast("上传失败：${err.message}")
                         headerSub.text = "小说上传失败"
+                        headerSub.setTextColor(C.ERR)
+                        confirm("小说上传失败", err.message ?: "未知错误", {})
                     } else {
+                        headerSub.setTextColor(C.OK)
+                        headerSub.text = text ?: "已上传"
                         toast(text ?: "已上传")
                         loadStatus(true)
                     }

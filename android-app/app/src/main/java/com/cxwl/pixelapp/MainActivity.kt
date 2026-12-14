@@ -267,8 +267,47 @@ class MainActivity : Activity() {
         cb?.invoke(uri)
     }
 
-    fun readUri(uri: Uri): ByteArray = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: throw ApiException("读不到这个文件")
+    /**
+     * 读本地文件：先按 provider 声明的大小校验，再优先走 FD + FileChannel。
+     * 微信/QQ/网盘转存出来的 content:// 常常 openInputStream 直接给 0 字节，
+     * 这种情况必须提前拦住，不然后面只会在设备端报一句“文件太小”。
+     */
+    fun readUri(uri: Uri): ByteArray {
+        var declared = -1L
+        runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                if (idx >= 0 && c.moveToFirst() && !c.isNull(idx)) declared = c.getLong(idx)
+            }
+        }
+        if (declared == 0L) throw ApiException("这个文件是 0 字节，可能是网盘/微信的占位文件，请先下载到本机再选")
+        val bytes = runCatching { readViaDescriptor(uri) }.getOrElse { readViaStream(uri) }
+        if (bytes.isEmpty()) {
+            throw ApiException("读到 0 字节（${uri.authority ?: "未知来源"}）。请用系统「文件」应用打开本地文件后再选，不要从网盘/微信里直接选")
+        }
+        return bytes
+    }
+
+    private fun readViaDescriptor(uri: Uri): ByteArray {
+        val pfd = contentResolver.openFileDescriptor(uri, "r") ?: throw ApiException("打不开这个文件")
+        pfd.use {
+            java.io.FileInputStream(it.fileDescriptor).use { fis ->
+                val ch = fis.channel
+                val size = ch.size()
+                if (size <= 0L) throw ApiException("文件长度未知")
+                if (size > 8L * 1024 * 1024) throw ApiException("文件超过 8MB")
+                val buf = java.nio.ByteBuffer.allocate(size.toInt())
+                ch.position(0)
+                while (buf.hasRemaining()) {
+                    if (ch.read(buf) < 0) break
+                }
+                return buf.array().copyOf(buf.position())
+            }
+        }
+    }
+
+    private fun readViaStream(uri: Uri): ByteArray =
+        contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
 
     fun fileName(uri: Uri): String {
         var name = "file.bin"
