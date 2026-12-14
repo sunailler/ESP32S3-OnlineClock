@@ -23,6 +23,7 @@
 #include "gfx/cf0x06_assets.h"
 #include "gfx/PKMN_RBYGSC4pt7b.h"
 #include "web_ui.h"
+#include "studio_gz.h"
 #include "novel_font.h"
 
 // —— 跨核心版本的类型：ESP32 core 3.x 把 HTTPClient::begin 的参数
@@ -109,7 +110,7 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.1"
+#define FW_VERSION "1.3.2"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;
@@ -1560,6 +1561,10 @@ String otaEsc(const String &s) {
 bool otaHttpGetText(const String &url, String &body, uint16_t timeoutMs) {
   for (int attempt = 1; attempt <= 2; attempt++) {
     body = "";
+    if (ESP.getFreeHeap() < 45000) {
+      otaMsg = "内存不足（剩余 " + String((unsigned)ESP.getFreeHeap() / 1024) + "KB），先断电重启设备";
+      return false;
+    }
     HTTPClient http;
     int code = -1;
     uint32_t heapBefore = (uint32_t)ESP.getFreeHeap();
@@ -1674,6 +1679,11 @@ void otaRunNow(const String &url) {
   otaMsg = "下载中";
   bool ok;
   Serial.printf("[OTA] pull heap=%u url=%s\n", (unsigned)ESP.getFreeHeap(), url.c_str());
+  if (ESP.getFreeHeap() < 45000) {
+    otaState = 4;
+    otaMsg = "内存不足（剩余 " + String((unsigned)ESP.getFreeHeap() / 1024) + "KB），先断电重启设备";
+    return;
+  }
   if (url.startsWith("https://")) {
     WiFiClientSecure cli;
     cli.setInsecure();
@@ -2865,6 +2875,13 @@ String htmlPage() {
 }
 
 void handleStudio() {
+#ifdef STUDIO_GZ_LEN
+  // 71KB 的页面压到 21KB 再发：WiFi 占用时间砍到 1/3，页面打开瞬间不再顶爆堆
+  server.sendHeader("Content-Encoding", "gzip");
+  server.sendHeader("Cache-Control", "no-store, max-age=0");
+  server.send_P(200, "text/html; charset=utf-8", (PGM_P)STUDIO_GZ, STUDIO_GZ_LEN);
+  return;
+#endif
   static const char marker[] = "{{PROJECT_CREDIT}}";
   const char *position = strstr(STUDIO_HTML, marker);
   if (!position) {
@@ -2925,8 +2942,13 @@ void handleApiStatus() {
 void handleApiAbout() {
   const String credit = IntegrityGuard::validatedCredit();
   String json;
-  json.reserve(180);
-  json = "{\"product\":\"" + String(ProjectIdentity::productId()) + "\",\"version\":\"" + String(ProjectIdentity::version()) + "\",\"build\":\"" + String(ProjectIdentity::buildId()) + "\",\"credit\":\"" + jsonEscape(credit) + "\",\"integrity\":" + String(IntegrityGuard::identityValid() ? "true" : "false") + "}";
+  json.reserve(360);
+  json = "{\"product\":\"" + String(ProjectIdentity::productId()) + "\",\"version\":\"" + String(ProjectIdentity::version()) + "\",\"build\":\"" + String(ProjectIdentity::buildId()) + "\",\"credit\":\"" + jsonEscape(credit) + "\",\"integrity\":" + String(IntegrityGuard::identityValid() ? "true" : "false") +
+         ",\"fw\":\"" FW_VERSION "\",\"rst\":" + String((int)lastResetCode) +
+         ",\"rstName\":\"" + String(g_resetText) + "\"" +
+         ",\"boots\":" + String(bootCount) +
+         ",\"heap\":" + String((unsigned)ESP.getFreeHeap()) +
+         ",\"minheap\":" + String((unsigned)ESP.getMinFreeHeap()) + "}";
   server.send(200, "application/json; charset=utf-8", json);
 }
 
@@ -3680,6 +3702,7 @@ void startWebServer() {
   server.on("/reboot", HTTP_POST, handleReboot);
   server.on("/resetwifi", HTTP_GET, handleResetWiFi);
   server.on("/api/status", HTTP_GET, handleApiStatus);
+  server.on("/favicon.ico", HTTP_GET, []() { server.send(204, "text/plain", ""); });
   server.on("/api/about", HTTP_GET, handleApiAbout);
   server.on("/api/slide", HTTP_GET, handleApiSlide);
   server.on("/api/drawing", HTTP_GET, handleApiDrawing);
