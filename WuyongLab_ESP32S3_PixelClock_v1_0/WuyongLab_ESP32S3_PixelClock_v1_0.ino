@@ -62,7 +62,7 @@ typedef Client PixelNetClient;
 #define USE_LOCAL_IDENTITY 1
 
 // 全工程唯一版本号：/api/about、串口横幅、OTA 比较都用它
-#define FW_VERSION "1.3.7"
+#define FW_VERSION "1.3.8"
 
 #if USE_LOCAL_IDENTITY
 namespace ProjectIdentity {
@@ -2398,6 +2398,9 @@ void drawPokedexCf0x06Face(const struct tm &t) {
   }
 
   display->setFont(NULL);
+  // POKEDEX_BG 是原版 64×64 素材，在 128×64 屏上只占中间 64 列。
+  // 不整屏涂黑的话，左右各 32 列会留着上一个表盘（马里奥）的像素。
+  display->fillScreen(0);
   display->drawRGBBitmap(UI_OX, UI_OY, POKEDEX_BG, 64, 64);
   display->drawRGBBitmap(UI_OX + 8, UI_OY + 21, cf0x06PokemonByIndex(cf0x06PokemonIndex), 16, 16);
 
