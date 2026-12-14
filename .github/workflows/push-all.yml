@@ -1,0 +1,32 @@
+name: push-all
+on:
+  push:
+    paths:
+      - '.github/workflows/push-all.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        shell: bash
+        run: |
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          A="android-app"
+          mkdir -p "$A/apk" "$A/app/src/main/java/com/cxwl/pixelapp"
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/kcCb2sSxsl" -o "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino" && echo ino_ok || echo ino_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/HKFImJNREH" -o "$D/web_ui.h" && echo web_ok || echo web_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/aPiUm7iMPJ" -o "$D/studio_gz.h" && echo gz_ok || echo gz_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/USpZbDB52z" -o README.md && echo readme_ok || echo readme_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/e8O4l8qDAd" -o "$A/app/src/main/java/com/cxwl/pixelapp/ClockScreen.kt" && echo clock_ok || echo clock_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/bR4PGVcWHL" -o "$A/app/src/main/java/com/cxwl/pixelapp/MainActivity.kt" && echo main_ok || echo main_fail
+          curl -fL --max-time 180 "https://aka.doubaocdn.com/s/v9VjltYFbt" -o "$A/apk/PixelClockRemote-v1.3.0.apk" && echo apk_ok || echo apk_fail
+          ls -l "$D" "$A/apk" README.md
+          grep -n 'define FW_VERSION' "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino" || true
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "firmware 1.4.1 源码 + App v1.3.0（新增时钟编辑页）+ README 更新" || echo nothing_to_commit
+          git push origin HEAD:main || echo push_failed
