@@ -3751,7 +3751,7 @@ bool connectWiFi() {
 #if USE_TX_POWER
   WiFi.setTxPower(WIFI_TX_POWER);
 #endif
-  WiFi.setSleep(WIFI_MODEM_SLEEP);
+  WiFi.setSleep(false);   // 关省电：MODEM_SLEEP 会让 ping 上百毫秒并随机掉线
   WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
   showStatus("WiFi", "Connecting", C(120, 220, 255));
   Serial.print("[INFO] Connecting WiFi: ");
@@ -3809,7 +3809,7 @@ void reconnectWiFiRuntime() {
 #if USE_TX_POWER
   WiFi.setTxPower(WIFI_TX_POWER);
 #endif
-  WiFi.setSleep(WIFI_MODEM_SLEEP);
+  WiFi.setSleep(false);   // 关省电：MODEM_SLEEP 会让 ping 上百毫秒并随机掉线
   WiFi.begin(wifiSsid.c_str(), wifiPass.c_str());
   wifiReconnectStartedMs = millis();
   wifiReconnectRunning = true;
@@ -3888,12 +3888,36 @@ void setup() {
   }
 }
 
+// 每 5 秒看一次 WiFi，掉了就重连；每 15 秒打一条链路/内存日志。
+void processWiFiHealth() {
+  static unsigned long lastCheckMs = 0;
+  static unsigned long lastLogMs = 0;
+  if (millis() - lastCheckMs < 5000) return;
+  lastCheckMs = millis();
+
+  if (apMode || wifiSsid.length() == 0) return;
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.printf("[WiFi] lost status=%d heap=%u\n", (int)WiFi.status(), (unsigned)ESP.getFreeHeap());
+    if (!wifiReconnectRunning) reconnectWiFiRuntime();
+    return;
+  }
+
+  if (millis() - lastLogMs >= 15000) {
+    lastLogMs = millis();
+    Serial.printf("[WiFi] ok ip=%s rssi=%d dBm ch=%d heap=%u uptime=%lus\n",
+                  WiFi.localIP().toString().c_str(), (int)WiFi.RSSI(), (int)WiFi.channel(),
+                  (unsigned)ESP.getFreeHeap(), millis() / 1000UL);
+  }
+}
+
 void loop() {
   if (captivePortalActive) dnsServer.processNextRequest();
   server.handleClient();
   handleScreenButton();
   processWiFiReconnect();
   processTimeSync();
+  processWiFiHealth();
 
   if (rebootAtMs > 0 && timeReached(rebootAtMs)) ESP.restart();
 
