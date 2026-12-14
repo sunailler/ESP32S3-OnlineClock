@@ -1,0 +1,25 @@
+name: push-fw-134
+on:
+  push:
+    paths:
+      - '.github/workflows/push-fw-134.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          set -e
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          curl -fsSL "https://aka.doubaocdn.com/s/d6M6UMEQm1" -o "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino"
+          ls -l "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino"
+          grep -n 'FW_VERSION "1.3.4"' "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino"
+          grep -n 'setupPixelBuffers' "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino" | head -3
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "firmware: 1.3.4 三块 16KB 像素缓冲搬进 PSRAM，内部 RAM 腾出 48KB"
+          git push
