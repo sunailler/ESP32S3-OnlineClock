@@ -1,0 +1,47 @@
+name: push-gfx
+on:
+  push:
+    paths:
+      - '.github/workflows/push-gfx.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch and commit
+        shell: bash
+        run: |
+          set -u
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          mkdir -p "$D/gfx" firmware
+          get() {
+            url="$1"; out="$2"; want="$3"
+            for i in 1 2 3 4; do
+              curl -sSL -A "Mozilla/5.0" --retry 2 --connect-timeout 20 --max-time 240 "$url" -o "$out" && s=$(stat -c%s "$out") && [ "$s" -eq "$want" ] && { echo "OK $out $s"; return 0; }
+              echo "retry $i $out"; sleep 6
+            done
+            echo "FAILED $out"; rm -f "$out"; return 1
+          }
+          get https://aka.doubaocdn.com/s/e2eg2SliaJ "$D/gfx/assets.h" 17427 || true
+          get https://aka.doubaocdn.com/s/hbLJXC3xr9 "$D/gfx/cf0x06_assets.h" 57782 || true
+          get https://aka.doubaocdn.com/s/HZLGEKvZVt "$D/gfx/PKMN_RBYGSC4pt7b.h" 8558 || true
+          get https://aka.doubaocdn.com/s/VgjFeNN8I5 "$D/gfx/Super_Mario_Bros__24pt7b.h" 8941 || true
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add "$D/gfx"
+          git commit -m "firmware: 补 gfx/ 四个资产头文件" || echo nothing_to_commit
+          git push || echo push_failed
+          ls -l "$D/gfx"
+          get https://aka.doubaocdn.com/s/fcywwPQJD9 firmware/PixelClock_1.4.1.bin 1529616 || true
+          if [ -f firmware/PixelClock_1.4.1.bin ]; then
+            printf '1.4.1\n' > firmware/version.txt
+            git add -A
+            git add -f firmware/PixelClock_1.4.1.bin
+            git commit -m "firmware: 发布 1.4.1 OTA 包" || echo nothing2
+            git push || echo push_failed2
+            sha256sum firmware/PixelClock_1.4.1.bin | cut -c1-16
+          else
+            echo "bin not fetched, version.txt untouched"
+          fi
