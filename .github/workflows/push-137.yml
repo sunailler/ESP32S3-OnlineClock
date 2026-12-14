@@ -1,0 +1,26 @@
+name: push-137
+on:
+  push:
+    paths:
+      - '.github/workflows/push-137.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          set -e
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          curl -fsSL "https://aka.doubaocdn.com/s/NS8VVmXsGq" -o "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino"
+          curl -fsSL "https://aka.doubaocdn.com/s/WgJRfF4ppj" -o "$D/studio_gz.h"
+          curl -fsSL "https://aka.doubaocdn.com/s/JSrA2eAKUF" -o "tools/make_studio_gz.py"
+          grep -n 'define FW_VERSION' "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino"
+          grep -n 'define STUDIO_GZ_LEN' "$D/studio_gz.h"
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "firmware: 1.3.7 修掉永远发 71KB 未压缩页面的真因（#ifdef 判 const 变量永远为假），加编译期闸门"
+          git push
