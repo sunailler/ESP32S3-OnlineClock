@@ -1,0 +1,30 @@
+name: push-apk
+on:
+  push:
+    paths:
+      - '.github/workflows/push-apk.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        shell: bash
+        run: |
+          set -e
+          B="android-app"
+          mkdir -p $B/apk $B/app/src/main/java/com/cxwl/pixelapp
+          for i in 1 2 3; do
+            curl -fsSL --retry 2 --max-time 120 "https://aka.doubaocdn.com/s/xUewXDh5yt" -o $B/apk/PixelClockRemote-v1.2.1.apk && break || sleep 5
+          done
+          curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/zqAW9p3LU4" -o $B/app/src/main/java/com/cxwl/pixelapp/HomeScreen.kt
+          curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/mlZ4k2r94P" -o $B/app/src/main/java/com/cxwl/pixelapp/Api.kt
+          curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/YWik9B3E2z" -o $B/app/src/main/java/com/cxwl/pixelapp/MainActivity.kt
+          ls -l $B/apk
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "android-app: v1.2.1 设备页新增 自定义表盘1~4 槽位切换（与网页端 4 个槽位对齐）"
+          git push
