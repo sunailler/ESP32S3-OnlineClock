@@ -12,3 +12,6 @@ local.properties
 *.aab
 *.keystore
 *.jks
+# 发布用的 APK 允许入库，方便手机直接下载
+!apk/
+!apk/*.apk
