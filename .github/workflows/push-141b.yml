@@ -1,0 +1,29 @@
+name: push-141b
+on:
+  push:
+    paths:
+      - '.github/workflows/push-141b.yml'
+permissions:
+  contents: write
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        shell: bash
+        run: |
+          D="WuyongLab_ESP32S3_PixelClock_v1_0"
+          A="android-app"
+          mkdir -p "$A/apk"
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/kcCb2sSxsl" -o "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino" && echo ino_ok || echo ino_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/HKFImJNREH" -o "$D/web_ui.h" && echo web_ok || echo web_fail
+          curl -fL --max-time 120 "https://aka.doubaocdn.com/s/aPiUm7iMPJ" -o "$D/studio_gz.h" && echo gz_ok || echo gz_fail
+          curl -fL --max-time 180 "https://aka.doubaocdn.com/s/B0Tcq5EzC4" -o "$A/apk/PixelClockRemote-v1.2.2.apk" && echo apk_ok || echo apk_fail
+          ls -l "$D" "$A/apk"
+          grep -n 'define FW_VERSION' "$D/WuyongLab_ESP32S3_PixelClock_v1_0.ino" || true
+          git config user.name "pixelclock-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A
+          git commit -m "firmware+app: 自定义时钟只保留一套（1.4.1 / App v1.2.2）" || echo nothing_to_commit
+          git push origin HEAD:main || echo push_failed
