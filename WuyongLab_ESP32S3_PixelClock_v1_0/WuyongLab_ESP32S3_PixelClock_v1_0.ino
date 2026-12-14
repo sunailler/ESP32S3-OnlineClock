@@ -49,11 +49,14 @@ typedef Client PixelNetClient;
 // 下面用 inline 兜底实现：两版都存在时，.cpp 的强符号优先，不会重复定义。
 #define USE_LOCAL_IDENTITY 1
 
+// 全工程唯一版本号：/api/about、串口横幅、OTA 比较都用它
+#define FW_VERSION "1.3.6"
+
 #if USE_LOCAL_IDENTITY
 namespace ProjectIdentity {
   inline const char *productId() { return "WuyongLab_ESP32S3_PixelClock"; }
-  inline const char *version()   { return "1.0-128x64"; }
-  inline const char *buildId()   { return "v1.1.1"; }
+  inline const char *version()   { return FW_VERSION "-128x64"; }
+  inline const char *buildId()   { return "v" FW_VERSION; }
 }
 namespace IntegrityGuard {
   inline String validatedCredit() { return String("基于 Clockwise 项目二次开发 · 遵循原许可"); }
@@ -112,7 +115,6 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.5"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;

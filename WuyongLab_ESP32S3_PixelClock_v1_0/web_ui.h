@@ -20,7 +20,7 @@ static const char STUDIO_HTML[] PROGMEM = R"HTML(
 </head>
 <body>
 <div class="top"><div class="topin">
-  <div class="titleline"><div><h1>媒体工作室</h1><div class="subtitle">{{PROJECT_CREDIT}} · v1.0</div></div><span id="device" class="pill">读取状态…</span></div>
+  <div class="titleline"><div><h1>媒体工作室</h1><div class="subtitle">{{PROJECT_CREDIT}} · v{{PROJECT_VERSION}}</div></div><span id="device" class="pill">读取状态…</span></div>
   <div class="tabs" role="tablist"><button data-tab="carousel" class="active"><span class="tabFull">图片轮播</span><span class="tabShort">图片</span></button><button data-tab="paint"><span class="tabFull">像素画板</span><span class="tabShort">画板</span></button><button data-tab="clock"><span class="tabFull">自定义时钟</span><span class="tabShort">时钟</span></button><button data-tab="anim"><span class="tabFull">动图</span><span class="tabShort">动图</span></button><button data-tab="novel"><span class="tabFull">TXT 小说</span><span class="tabShort">TXT</span></button><button data-tab="ota"><span class="tabFull">固件升级</span><span class="tabShort">OTA</span></button><button id="backBtn" class="alt"><span class="tabFull">设备设置</span><span class="tabShort">设置</span></button></div>
   <div id="msg" class="status" aria-live="polite"></div>
 </div></div>
@@ -177,7 +177,7 @@ static const char STUDIO_HTML[] PROGMEM = R"HTML(
     </div>
   </div>
 </section>
-<div class="projectCredit">ESP32-S3 Pixel Clock · v1.0</div>
+<div class="projectCredit">ESP32-S3 Pixel Clock · v{{PROJECT_VERSION}}</div>
 </main>
 <script>
 'use strict';
