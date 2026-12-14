@@ -37,13 +37,13 @@
 | 位置 | 版本 | 说明 |
 |---|---|---|
 | `WuyongLab_ESP32S3_PixelClock_v1_0/` 源码 | **1.4.1** | 自定义时钟只留一套；数字钟秒/星期分行；宝可梦整屏清底；画板 128×64 原生位图 |
-| `firmware/` OTA 目录 | **1.3.9** | `PixelClock_1.3.9.bin` + `version.txt`。1.4.1 的 bin 还没导出发布 |
+| `firmware/` OTA 目录 | **1.4.1** | `PixelClock_1.4.1.bin`（1,529,616 B）+ `version.txt` |
 | `android-app/` | **v1.3.0** | 新增「时钟」编辑页；`7 自定义时钟` 唯一入口 |
 
 OTA 判断是**字符串比较**（`otaLatest == FW_VERSION`），所以设备版本和 `version.txt` 一样时点检查更新只会回"已是最新版本"。想测试完整下载流程，把 `version.txt` 改成比设备高的版本、并把同名 bin 放进来；或者直接强制拉包：
 
 ```bash
-curl -X POST "http://<设备IP>/api/ota/pull" -d "url=https://raw.githubusercontent.com/<user>/<repo>/main/firmware/PixelClock_1.3.9.bin"
+curl -X POST "http://<设备IP>/api/ota/pull" -d "url=https://raw.githubusercontent.com/<user>/<repo>/main/firmware/PixelClock_1.4.1.bin"
 ```
 
 ## 硬件
@@ -158,7 +158,6 @@ OTA 有三个入口：
 ## 已知问题
 
 - 安卓 App 没有 mDNS 自动发现，只能手填 IP；路由器重启换了地址要重填。
-- `firmware/` 目前是 **1.3.9**，源码已经是 1.4.1。要用 1.4.1 的 OTA，得先在本地编一次并导出 bin 再发布。
 - 自定义时钟只有一套（槽位 1），设备里早期存的另外三套配置不再暴露，但文件仍在 LittleFS 里。
 - 动图只吃 GIF，动态 WebP 会在拆帧阶段报错。
 - 小说单本 2MB 上限，超出请分卷。
