@@ -112,7 +112,7 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.3"
+#define FW_VERSION "1.3.4"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;
@@ -205,8 +205,10 @@ uint32_t carouselIntervalMs = DEFAULT_CAROUSEL_MS;
 unsigned long lastCarouselChangeMs = 0;
 
 // RGB565 像素缓冲区。
-uint16_t mediaPixels[PIXEL_COUNT] = {0};
-uint16_t drawingPixels[PIXEL_COUNT] = {0};
+// 三块 16KB 的 RGB565 缓冲：128x64x2 字节。
+// 内部 SRAM 只剩 30 多 KB，必须放到 PSRAM，否则网页/OTA 一来就 OOM。
+uint16_t *mediaPixels = nullptr;
+uint16_t *drawingPixels = nullptr;
 
 bool screenSleeping = false;
 bool buttonStableState = HIGH;
@@ -471,7 +473,7 @@ uint8_t customClockSlot = 0;
 uint8_t loadedCustomBackgroundSlot = 255;
 uint8_t loadedCustomSpriteSlot = 255;
 uint8_t loadedCustomSpriteFrame = 255;
-uint16_t customBackgroundPixels[PIXEL_COUNT] = {0};
+uint16_t *customBackgroundPixels = nullptr;
 uint16_t customSpritePixels[CUSTOM_MAX_SPRITE_W * CUSTOM_MAX_SPRITE_H] = {0};
 bool customBackgroundAvailable[CUSTOM_CLOCK_SLOTS] = {false};
 
@@ -983,13 +985,13 @@ void resetCustomAnimationState() {
 
 bool loadCustomBackground(uint8_t slot) {
   if (slot >= CUSTOM_CLOCK_SLOTS || !customBackgroundAvailable[slot]) {
-    memset(customBackgroundPixels, 0, sizeof(customBackgroundPixels));
+    memset(customBackgroundPixels, 0, RGB565_FILE_BYTES);
     loadedCustomBackgroundSlot = slot;
     return false;
   }
   bool ok = loadRgb565File(customBackgroundPath(slot), customBackgroundPixels);
   if (!ok) {
-    memset(customBackgroundPixels, 0, sizeof(customBackgroundPixels));
+    memset(customBackgroundPixels, 0, RGB565_FILE_BYTES);
     customBackgroundAvailable[slot] = false;
   }
   loadedCustomBackgroundSlot = slot;
@@ -1021,6 +1023,33 @@ bool loadCustomSpriteFrame(uint8_t slot, uint8_t frame) {
   return true;
 }
 
+
+// ---------- 像素缓冲分配（优先 PSRAM） ----------
+static uint16_t *allocPixelBuffer(const char *name) {
+  uint16_t *p = nullptr;
+  if (psramFound()) p = (uint16_t *)ps_malloc(RGB565_FILE_BYTES);
+  bool inPsram = (p != nullptr);
+  if (!p) p = (uint16_t *)malloc(RGB565_FILE_BYTES);
+  if (p) memset(p, 0, RGB565_FILE_BYTES);
+  Serial.printf("[MEM] %s %uB -> %s  internal=%u largest=%u\n",
+                name, (unsigned)RGB565_FILE_BYTES,
+                p ? (inPsram ? "PSRAM" : "SRAM") : "FAIL",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+  return p;
+}
+
+void setupPixelBuffers() {
+  mediaPixels = allocPixelBuffer("media");
+  drawingPixels = allocPixelBuffer("drawing");
+  customBackgroundPixels = allocPixelBuffer("customBg");
+  if (!mediaPixels || !drawingPixels || !customBackgroundPixels) {
+    Serial.println("[ERROR] 像素缓冲分配失败，重启");
+    delay(1500);
+    ESP.restart();
+  }
+}
+
 void setupStorage() {
   storageReady = LittleFS.begin(false);
   if (storageReady) {
@@ -1042,11 +1071,11 @@ void setupStorage() {
   }
   prefs.putBool("fsInit", true);
 
-  memset(drawingPixels, 0, sizeof(drawingPixels));
+  memset(drawingPixels, 0, RGB565_FILE_BYTES);
   if (LittleFS.exists("/drawing.rgb")) {
     if (!loadRgb565File("/drawing.rgb", drawingPixels)) {
       LittleFS.remove("/drawing.rgb");
-      memset(drawingPixels, 0, sizeof(drawingPixels));
+      memset(drawingPixels, 0, RGB565_FILE_BYTES);
     }
   }
   scanSlides();
@@ -3242,7 +3271,7 @@ void handleApiPixels() {
 }
 
 void handleApiDrawingClear() {
-  memset(drawingPixels, 0, sizeof(drawingPixels));
+  memset(drawingPixels, 0, RGB565_FILE_BYTES);
   if (server.arg("live") == "1") activateFace(FACE_DRAWING, false);
   forceMediaRedraw();
   server.send(200, "text/plain; charset=utf-8", "画板已清空");
@@ -3933,6 +3962,7 @@ void setup() {
   }
 
   loadSettings();
+  setupPixelBuffers();
   setupStorage();
   setupScreenButton();
   setupDisplay();
