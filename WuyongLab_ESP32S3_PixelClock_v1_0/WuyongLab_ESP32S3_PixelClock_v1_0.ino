@@ -109,7 +109,7 @@ struct CustomClockConfigV1;
 struct BounceBlockState;
 
 // ---- OTA 版本与全局状态 ----
-#define FW_VERSION "1.3.0"
+#define FW_VERSION "1.3.1"
 #define OTA_DEFAULT_BASE "https://raw.githubusercontent.com/sunailler/ESP32S3-OnlineClock/main/firmware"
 uint8_t otaState = 0;
 uint8_t otaPct = 0;
@@ -1555,39 +1555,54 @@ String otaEsc(const String &s) {
   return r;
 }
 
-// 取一个小文本（version.txt），自带 8 秒超时
+// 取一个小文本（version.txt）。国内到 raw.githubusercontent 的 TLS 握手常常超过 5 秒，
+// 而 HTTPClient 默认连接超时就是 5 秒，所以这里显式抬到 15 秒，并重试一次。
 bool otaHttpGetText(const String &url, String &body, uint16_t timeoutMs) {
-  HTTPClient http;
-  int code = -1;
-  if (url.startsWith("https://")) {
-    WiFiClientSecure cli;
-    cli.setInsecure();  // 不校验证书，省 40KB RAM；升级包内容由 Update 的长度校验兜底
-    if (http.begin(cli, url)) {
-      http.setTimeout(timeoutMs);
-      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-      code = http.GET();
-      if (code == 200) body = http.getString();
-      http.end();
+  for (int attempt = 1; attempt <= 2; attempt++) {
+    body = "";
+    HTTPClient http;
+    int code = -1;
+    uint32_t heapBefore = (uint32_t)ESP.getFreeHeap();
+    if (url.startsWith("https://")) {
+      WiFiClientSecure cli;
+      cli.setInsecure();  // 不校验证书，省 40KB RAM；升级包内容由 Update 的长度校验兜底
+      cli.setHandshakeTimeout(15);
+      if (http.begin(cli, url)) {
+        http.setConnectTimeout(15000);
+        http.setTimeout(timeoutMs);
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+        code = http.GET();
+        if (code == 200) body = http.getString();
+        http.end();
+      }
+    } else if (url.startsWith("http://")) {
+      WiFiClient cli;
+      if (http.begin(cli, url)) {
+        http.setConnectTimeout(15000);
+        http.setTimeout(timeoutMs);
+        http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+        code = http.GET();
+        if (code == 200) body = http.getString();
+        http.end();
+      }
+    } else {
+      otaMsg = "地址要是 http(s) 开头";
+      return false;
     }
-  } else if (url.startsWith("http://")) {
-    WiFiClient cli;
-    if (http.begin(cli, url)) {
-      http.setTimeout(timeoutMs);
-      http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-      code = http.GET();
-      if (code == 200) body = http.getString();
-      http.end();
+    Serial.printf("[OTA] try%d code=%d heap=%u->%u body=%u url=%s\n",
+                  attempt, code, (unsigned)heapBefore, (unsigned)ESP.getFreeHeap(),
+                  (unsigned)body.length(), url.c_str());
+    if (code == 200) {
+      body.trim();
+      return body.length() > 0;
     }
-  } else {
-    otaMsg = "地址要是 http(s) 开头";
-    return false;
+    if (attempt == 1) {
+      delay(800);
+    } else {
+      otaMsg = (code < 0) ? "连不上更新服务器" : ("HTTP " + String(code));
+    }
   }
-  if (code != 200) {
-    otaMsg = (code < 0) ? "连不上更新服务器" : ("HTTP " + String(code));
-    return false;
-  }
-  body.trim();
-  return body.length() > 0;
+  return false;
 }
 
 // 边下边写 flash，写入的是"另一个" app 分区，失败不影响当前运行的系统
@@ -1597,6 +1612,7 @@ bool otaStreamToFlash(PixelNetClient &client, const String &url) {
     otaMsg = "地址不合法";
     return false;
   }
+  http.setConnectTimeout(15000);
   http.setTimeout(20000);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   int code = http.GET();
@@ -1657,9 +1673,11 @@ void otaRunNow(const String &url) {
   otaPct = 0;
   otaMsg = "下载中";
   bool ok;
+  Serial.printf("[OTA] pull heap=%u url=%s\n", (unsigned)ESP.getFreeHeap(), url.c_str());
   if (url.startsWith("https://")) {
     WiFiClientSecure cli;
     cli.setInsecure();
+    cli.setHandshakeTimeout(25);
     ok = otaStreamToFlash(cli, url);
   } else if (url.startsWith("http://")) {
     WiFiClient cli;
@@ -1703,7 +1721,7 @@ void handleApiOtaCheck() {
   otaState = 1;
   otaMsg = "检查中";
   String body;
-  if (otaHttpGetText(otaJoin(otaBase, "version.txt"), body, 8000)) {
+  if (otaHttpGetText(otaJoin(otaBase, "version.txt"), body, 15000)) {
     int nl = body.indexOf('\n');
     if (nl > 0) body = body.substring(0, nl);
     body.trim();
